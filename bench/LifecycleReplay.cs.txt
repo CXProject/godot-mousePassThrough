@@ -1,0 +1,72 @@
+using Godot;
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+
+public partial class LifecycleReplay : Node
+{
+    [DllImport("user32",EntryPoint="GetWindowLongW")] static extern uint Style(IntPtr h,int index=-20);
+    [DllImport("user32",EntryPoint="SetWindowLongW")] static extern int SetStyle(IntPtr h,int index,uint value);
+    const uint Owned=0x80020;
+    int failures;
+    StreamWriter log;
+    static IntPtr Handle(Window w) => (IntPtr)DisplayServer.WindowGetNativeHandle(DisplayServer.HandleType.WindowHandle,w.GetWindowId());
+    public override void _Ready() => Callable.From(Run).CallDeferred();
+    void Record(string name,bool ok) { log.WriteLine($"{name},{ok}"); if (!ok) failures++; }
+
+    async void Run()
+    {
+        try {
+            using (log=new StreamWriter(OS.GetEnvironment("PT_OUTPUT"))) {
+                log.WriteLine("case,passed");
+                var m=PassthroughManager.Instance;
+                var root=GetWindow();
+                var w=new Window {Visible=false,ForceNative=true,Transparent=true,Borderless=true};
+                AddChild(w);
+                w.Size=new(200,120); w.Show();
+                var h=Handle(w);
+                uint original=Style(h);
+                m.BindWindow(root,PassthroughManager.InputMode.AlwaysThrough);
+                m.BindWindow(w,PassthroughManager.InputMode.AlwaysThrough);
+                Record("both-through",(Style(h)&Owned)==Owned && (Style(Handle(root))&Owned)==Owned);
+                m.BindWindow(w,PassthroughManager.InputMode.WindowBounds);
+                Record("bounds-clears-transparent",(Style(h)&Owned)==0x80000);
+                SetStyle(h,-20,Style(h)|0x20);
+                m._Process(0);
+                Record("repair-style",(Style(h)&0x20)==0);
+                m.UnbindWindow(w);
+                Record("restore-owned-bits",(Style(h)&Owned)==(original&Owned));
+                Record("other-binding-survives",(Style(Handle(root))&Owned)==Owned);
+                m.BindWindow(w,PassthroughManager.InputMode.AlwaysThrough);
+                w.Hide(); await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+                w.Show(); await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+                m._Process(0);
+                Record("reshown-style",(Style(Handle(w))&Owned)==Owned);
+                w.Free();
+                var fresh=new Window {Visible=false, ForceNative=true, Transparent=true};
+                AddChild(fresh); fresh.Show();
+                m.BindWindow(fresh,PassthroughManager.InputMode.WindowBounds);
+                Record("recreated-mode",(Style(Handle(fresh))&Owned)==0x80000);
+                m.UnbindWindow(fresh);
+                fresh.Free();
+                m.UnbindWindow(root);
+                var host=new Node();
+                host.SetScript(GD.Load<Script>("res://addons/pass_through_manager/Examples/paired_windows.gd"));
+                AddChild(host);
+                await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+                await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+                var interaction=host.Get("interaction").As<Window>();
+                GD.Print($"screens={DisplayServer.GetScreenCount()}");
+                for (int screen=0;screen<DisplayServer.GetScreenCount();screen++) {
+                    root.CurrentScreen=screen;
+                    root.Position=DisplayServer.ScreenGetPosition(screen)+new Vector2I(70,90);
+                    root.Size=new(250+screen*8,170+screen*8);
+                    for (int i=0;i<5;i++) await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+                    int dpi=DisplayServer.ScreenGetDpi(screen);
+                    Record($"pair-screen-{screen}-dpi-{dpi}",root.Position==interaction.Position && root.Size==interaction.Size && root.CurrentScreen==interaction.CurrentScreen);
+                }
+            }
+            GetTree().Quit(failures==0?0:1);
+        } catch(Exception ex){ GD.PushError(ex.ToString()); GetTree().Quit(1); }
+    }
+}

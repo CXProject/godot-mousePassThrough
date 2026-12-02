@@ -1,0 +1,105 @@
+using Godot;
+using System;
+using System.Diagnostics;
+using System.IO;
+
+// Copied into an isolated project by run.py for both revisions.
+public partial class CoreReplay : Node2D
+{
+    public static Vector2 Cursor, Desktop;
+    public static bool Through;
+    public static long QueryStart, QueryTicks;
+    public static int Candidates;
+    public static int Reads, Writes;
+    static readonly Vector2[] Square = { new(0,0), new(8,0), new(8,8), new(0,8) };
+    public override void _Ready()
+    {
+        try { Run(); GetTree().Quit(); }
+        catch (Exception error) { GD.PushError(error.ToString()); GetTree().Quit(1); }
+    }
+
+    void Run()
+    {
+        string workload = System.Environment.GetEnvironmentVariable("PT_LOAD");
+        int count = workload switch { "small" => 8, "dynamic" => 128, _ => 1024 };
+        bool sparse = workload == "sparse";
+        var manager = PassthroughManager.Instance;
+        var camera = sparse ? new Camera2D() : null;
+        if (sparse) { AddChild(camera); camera.MakeCurrent(); }
+        manager.Initialize(GetWindow(), camera);
+        manager.SetProcess(false);
+        var nodes = new CanvasItem[count];
+        var positions = new Vector2[count];
+        for (int i = 0; i < count; i++)
+        {
+            CanvasItem node = (i % 4) switch {
+                0 => new Control { Size = new(8,8) },
+                1 => new Polygon2D { Polygon = Square },
+                2 => new CollisionPolygon2D { Polygon = Square },
+                _ => new CollisionShape2D { Shape = new RectangleShape2D { Size = new(8,8) } }
+            };
+            AddChild(node);
+            var pos = sparse ? new Vector2(i * 36, 100) : new Vector2(20 + i % 32 * 14, 20 + i / 32 * 14);
+            if (i % 4 == 3) pos += new Vector2(4,4);
+            positions[i] = pos;
+            Move(node, pos);
+            nodes[i] = node;
+            manager.RegisterClickArea(node);
+        }
+        int samples = int.Parse(OS.GetEnvironment("PT_SAMPLES"));
+        var rows = new (long full,long sync,long query,long bytes,int candidates,int reads,int writes,bool expected,bool actual)[samples];
+        int failures = 0;
+        using var process = Process.GetCurrentProcess();
+        TimeSpan cpuStart = default;
+        long wallStart = 0;
+        for (int step = -300; step < samples; step++)
+        {
+            if (step == 0) { cpuStart = process.TotalProcessorTime; wallStart = Stopwatch.GetTimestamp(); }
+            int frame = step + 300;
+            int first = sparse ? frame / 8 % 990 : 0;
+            if (sparse)
+            {
+                camera.Zoom = Vector2.One * (1 + frame % 2 * 0.05f);
+                camera.Position = positions[first + 15];
+                camera.ForceUpdateScroll();
+            }
+            int index = frame % 3 == 0 ? first : sparse ? first + 29 : count - 1;
+            bool expected = frame % 3 != 2;
+            var world = positions[index] + (index % 4 == 3 ? Vector2.Zero : new Vector2(4,4));
+            Cursor = expected ? GetViewport().CanvasTransform * world : new Vector2(2,2);
+            if (workload == "dynamic")
+                for (int i = frame % 10; i < count; i += 10)
+                    Move(nodes[i], positions[i] + new Vector2(frame % 2,0));
+            Desktop = GetWindow().Position + GetWindow().GetScreenTransform() * Cursor;
+            Reads = Writes = Candidates = 0;
+            QueryTicks = 0;
+            var bytes = GC.GetAllocatedBytesForCurrentThread();
+            var start = Stopwatch.GetTimestamp();
+            if (workload == "dynamic")
+                for (int i = frame % 10; i < count; i += 10) manager.UpdateClickArea(nodes[i]);
+            var synced = Stopwatch.GetTimestamp();
+            manager._Process(1.0 / 60);
+            var end = Stopwatch.GetTimestamp();
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - bytes;
+            if (!Through != expected) failures++;
+            if (step >= 0) rows[step] = (end-start,synced-start,QueryTicks,allocated,Candidates,Reads,Writes,expected,!Through);
+        }
+        double wall = Stopwatch.GetElapsedTime(wallStart).TotalSeconds;
+        double cpu = (process.TotalProcessorTime - cpuStart).TotalSeconds;
+        string path = OS.GetEnvironment("PT_OUTPUT");
+        File.WriteAllText(path + ".process", FormattableString.Invariant($"cpu_s,wall_s,cpu_cores,working_set_bytes\n{cpu},{wall},{cpu/wall},{process.WorkingSet64}\n"));
+        using var output = new StreamWriter(path);
+        output.WriteLine("step,frequency,full,sync,query,bytes,candidates,style_reads,style_writes,expected,actual");
+        for (int i=0; i<samples; i++) {
+            var r=rows[i];
+            output.WriteLine($"{i},{Stopwatch.Frequency},{r.full},{r.sync},{r.query},{r.bytes},{r.candidates},{r.reads},{r.writes},{r.expected},{r.actual}");
+        }
+        if (failures != 0) throw new Exception($"{failures} incorrect decisions in {workload}");
+    }
+
+    static void Move(CanvasItem node, Vector2 pos)
+    {
+        if (node is Control control) control.Position = pos;
+        else ((Node2D)node).Position = pos;
+    }
+}

@@ -1,0 +1,70 @@
+using Godot;
+using System;
+using System.IO;
+
+public partial class GeometryReplay : Node2D
+{
+    private StreamWriter output;
+    private int failures;
+    public override void _Ready() => Callable.From(Run).CallDeferred();
+
+    private void Run()
+    {
+        try {
+            using (output = new StreamWriter(OS.GetEnvironment("PT_OUTPUT"))) {
+                output.WriteLine("case,expected,actual");
+                var manager=PassthroughManager.Instance;
+                var cam=new Camera2D { Position=new(110,60), Rotation=.53f, IgnoreRotation=false, Zoom=new(1.4f,1.4f) };
+                AddChild(cam);
+                cam.MakeCurrent();
+                cam.ForceUpdateScroll();
+                manager.Initialize(GetWindow(),cam);
+                var layer=new CanvasLayer { FollowViewportEnabled=true, FollowViewportScale=.55f, Rotation=-.21f };
+                AddChild(layer);
+                var square=new Vector2[]{new(0,0),new(24,0),new(24,12),new(0,12)};
+                var parent=new Node2D { Position=new(180,60), Rotation=.71f, Scale=new(-1.2f,.8f) };
+                layer.AddChild(parent);
+                foreach (CanvasItem node in new CanvasItem[]{
+                        new Control {Size=new(24,12)}, new Polygon2D{Polygon=square, Offset=new(2,2)},
+                        new CollisionPolygon2D{Polygon=square}, new CollisionShape2D{Shape=new RectangleShape2D{Size=new(24,12)}} }) {
+                    parent.AddChild(node);
+                    manager.RegisterClickArea(node);
+                    string kind=node.GetType().Name;
+                    Vector2 point=node.GetGlobalTransformWithCanvas()*new Vector2(5,4);
+                    Check(kind+"-inside",true,manager.HasClickAreaAtPoint(point));
+                    Check(kind+"-outside",false,manager.HasClickAreaAtPoint(node.GetGlobalTransformWithCanvas()*new Vector2(30,20)));
+                    parent.Hide();
+                    Check(kind+"-hidden-parent",false,manager.HasClickAreaAtPoint(point));
+                    parent.Show();
+                    node.GetParent().RemoveChild(node);
+                    Check(kind+"-left-tree",false,manager.HasClickAreaAtPoint(point));
+                    manager.UnregisterClickArea(node);
+                    node.Free();
+                }
+                var world=new Control{Position=new(120,80),Size=new(23,8),Rotation=-.89f};
+                AddChild(world);
+                manager.RegisterClickArea(world);
+                Check("rotated-camera",true,manager.HasClickAreaAtPoint(world.GetGlobalTransformWithCanvas()*new Vector2(4,2)));
+                manager.UnregisterClickArea(world);
+                if (OS.GetEnvironment("PT_VERSION")=="candidate") {
+                    var invalid=new CollisionShape2D();
+                    AddChild(invalid);
+                    manager.RegisterClickArea(invalid);
+                    Check("empty-shape",false,manager.HasClickAreaAtPoint(invalid.GetGlobalTransformWithCanvas().Origin));
+                    var poly=new Polygon2D { Polygon=square };
+                    AddChild(poly);
+                    poly.Transform=new Transform2D(Vector2.Zero,Vector2.Zero,new Vector2(80,70));
+                    manager.RegisterClickArea(poly);
+                    Check("singular",false,manager.HasClickAreaAtPoint(poly.GetGlobalTransformWithCanvas().Origin));
+                }
+            }
+            GetTree().Quit(failures>0 && OS.GetEnvironment("PT_VERSION")=="candidate" ? 1 : 0);
+        } catch(Exception ex) { GD.PushError(ex.ToString()); GetTree().Quit(1); }
+    }
+
+    private void Check(string name,bool expected,bool actual)
+    {
+        output.WriteLine($"{name},{expected},{actual}");
+        if (expected!=actual) failures++;
+    }
+}
