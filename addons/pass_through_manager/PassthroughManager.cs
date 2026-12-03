@@ -179,6 +179,24 @@ public partial class PassthroughManager : Node
     public bool HasWindowClickAreaAtPoint(Window window, Vector2 pos) =>
         windows.TryGetValue(window, out var binding) && Hit(binding, pos);
 
+    internal void DrawClickAreas(Node2D overlay, Color normal, Color hovered)
+    {
+        if (!windows.TryGetValue(overlay.GetWindow(), out var binding)) return;
+        var transform = overlay.GetGlobalTransformWithCanvas();
+        if (transform.Determinant() == 0) return;
+        var viewportToOverlay = transform.AffineInverse();
+        var mouse = overlay.GetViewport().GetMousePosition();
+        foreach (var group in binding.Canvases.Values) {
+            var canvas = group.All[0].Node.GetCanvasTransform();
+            if (canvas.Determinant() == 0) continue;
+            var point = canvas.AffineInverse() * mouse;
+            var canvasToOverlay = viewportToOverlay * canvas;
+            foreach (var area in group.All)
+                area.Draw(overlay, canvasToOverlay, area.Contains(point) ? hovered : normal);
+        }
+        overlay.DrawSetTransformMatrix(Transform2D.Identity);
+    }
+
     private static bool Hit(Binding binding, Vector2 viewportPoint)
     {
         foreach (var list in binding.Canvases.Values) {

@@ -11,9 +11,9 @@ config_version=5
 [application]
 
 config/name="mousePassTrough_addon"
-run/max_fps=60
 run/main_scene="uid://dev662nashht0"
 config/features=PackedStringArray("4.6", "C#", "Forward Plus")
+run/max_fps=60
 boot_splash/bg_color=Color(0.14117648, 0.14117648, 0.14117648, 0)
 config/icon="res://addons/pass_through_manager/Examples/icon.svg"
 

@@ -53,6 +53,24 @@ internal sealed class ClickArea
         Bounds = (transform * localBounds).Grow(0.0001f);
     }
 
+    internal void Draw(Node2D overlay, Transform2D canvasToOverlay, Color color)
+    {
+        if (!invertible || !Node.IsVisibleInTree()) return;
+        if (Node is CollisionPolygon2D collision && collision.Disabled) return;
+        if (Node is CollisionShape2D collider && collider.Disabled) return;
+        var toOverlay = canvasToOverlay * inverse.AffineInverse();
+        overlay.DrawSetTransformMatrix(toOverlay);
+        if (polygon != null) {
+            if (polygon.Length < 3) return;
+            for (int i = 0; i < polygon.Length; i++)
+                overlay.DrawLine(polygon[i] + offset, polygon[(i + 1) % polygon.Length] + offset, color, 2, true);
+        } else if (Node is Control) {
+            overlay.DrawRect(localBounds, color, false, 2, true);
+        } else {
+            shape?.Draw(overlay.GetCanvasItem(), color);
+        }
+    }
+
     public bool Contains(Vector2 point)
     {
         if (!invertible || !Bounds.HasPoint(point) || !Node.IsVisibleInTree()) return false;

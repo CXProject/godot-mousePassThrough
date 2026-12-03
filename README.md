@@ -1,4 +1,4 @@
-# Godot 原生窗口鼠标穿透
+# PassthroughManager 2.0 · Godot 原生窗口鼠标穿透
 
 同一场景可以有多个透明原生窗口。每个窗口独立决定哪些位置接收鼠标，并在热区按下后保持接收，直到松开或失焦。插件基于 Godot .NET 4.6.1。
 
@@ -10,7 +10,7 @@
 
 ```gdscript
 func _ready() -> void:
-	PassthroughManager.Initialize(get_window(), null, 7, 1, true)
+	PassthroughManager.BindWindow(get_window(), 0)
 	PassthroughManager.RegisterClickArea($GrabHandle)
 
 func move_handle(position_in_parent: Vector2) -> void:
@@ -19,6 +19,23 @@ func move_handle(position_in_parent: Vector2) -> void:
 ```
 
 可注册 Control、Polygon2D、CollisionPolygon2D 和 CollisionShape2D。手动修改区域几何或节点、祖先的变换后，调用 `UpdateClickArea` 刷新单个区域，或用 `UpdateAllClickArea` 批量刷新。相机和 CanvasLayer 的变换在查询时读取。隐藏的节点会跳过命中，节点离树时自动注销。显式注销可用 `UnregisterClickArea`。四个按类型注册的原有入口继续可用。
+
+## 运行示例
+
+在 Godot .NET 编辑器中构建项目，打开下列场景并按 **F6**。观察真正的桌面穿透或多个原生窗口时，请关闭编辑器的嵌入游戏窗口选项，使用独立游戏窗口。
+
+| 场景 | 可以尝试的操作 |
+| --- | --- |
+| [基础拖拽](addons/pass_through_manager/Examples/testScene.tscn) | 左键抓住图标多边形并拖动，观察轮廓随图标移动。 |
+| [相机与 CanvasLayer](addons/pass_through_manager/Examples/testScene_with_cam.tscn) | 在图标上滚轮缩放、按住右键平移。比较世界中的图标与画布层中的图标。 |
+| [Control 热区](addons/pass_through_manager/Examples/testScene_with_controlitem.tscn) | 点击按钮、移入或移出色块，查看矩形热区和颜色反馈。 |
+| [多边形与胶囊](addons/pass_through_manager/Examples/testScene_shapes.tscn) | 点击蓝色凹多边形或胶囊，两者旋转 15°。脚本展示几何变化后的刷新方式。 |
+| [两个独立交互窗](addons/pass_through_manager/Examples/testScene_two_windows.tscn) | 在部分重叠的 A、B 窗口点击热区，只有收到点击的窗口旋转图形。关闭 B 后 A 可继续交互。 |
+| [显示窗与交互窗配对](addons/pass_through_manager/Examples/paired_windows.tscn) | 点击琥珀色表面切换颜色，表面外由显示窗穿透。 |
+
+### 在自己的场景显示可点击区域
+
+在目标窗口下新建一个 **CanvasLayer**，将 **Layer** 设为 100（或高于自己的 UI 层），再添加 **Node2D**，挂上 [test_pass_through_editor.cs](addons/pass_through_manager/Examples/test_pass_through_editor.cs)。运行场景即可看到这个窗口已注册的区域。Control 和多边形显示轮廓，CollisionShape2D 使用其形状资源绘制。默认绿色，鼠标命中时变成金色。颜色可在 Inspector 中调整，隐藏该 Node2D 即可关闭显示。该脚本仅负责绘图；注册、更新仍由业务脚本负责。
 
 ## 多窗用法
 
@@ -36,13 +53,44 @@ func move_handle(position_in_parent: Vector2) -> void:
 
 ## 诊断与平台
 
-`HasClickAreaAtPoint(point)` 接受主窗口的 Viewport 坐标。其他窗口使用 `HasWindowClickAreaAtPoint(window, point)`。原先通过 `manager.QuadTree.GetHitItem` 调试的调用方应迁移到上述接口。原有 `QuadTreeUpdate` 信号表示注册区域已更新，调试示例用同一查询绘制命中标记。`ForceClickable` 反映主窗口正在保持的拖动。
+`HasClickAreaAtPoint(point)` 接受主窗口的 Viewport 坐标。其他窗口使用 `HasWindowClickAreaAtPoint(window, point)`。原先通过 `manager.QuadTree.GetHitItem` 调试的调用方应迁移到上述接口。原有 `QuadTreeUpdate` 信号表示注册区域已更新，调试示例按注册几何绘制整个热区，并高亮鼠标命中处。`ForceClickable` 反映主窗口正在保持的拖动。
 
 `BackendCapability` 在 Windows 桌面返回 `win32-layered`。每个绑定单独保存并恢复 WS_EX_LAYERED 和 WS_EX_TRANSPARENT。X11、macOS 返回 `godot-polygon-unverified`，使用 Godot 的窗口输入多边形；其他显示后端（包括 headless）返回 `unsupported`。
 
 基准场景、原始数据和复测方式见 [验收报告](bench/REPORT.md)。
 
 ## 更新日志
+
+### v2.0.0
+
+从 **1.1.2** 升级时，优先检查直接访问四叉树、使用自定义后端、传世界坐标做命中查询，以及用 C# 命名参数注册热区的代码。
+
+#### 破坏性更新：已移除的 API
+
+| 1.1.2 中的 API | 2.0.0 迁移方式 |
+| --- | --- |
+| `PassthroughManager.QuadTree`、`QuadTree`、`QuadTreeNode`、`IQuadTreeItem` | 注册和维护改用 `RegisterClickArea`、`UpdateClickArea`、`UnregisterClickArea`。只需判断某点是否命中时，用 `HasWindowClickAreaAtPoint(window, point)`。原来依赖 `GetHitItem` 的返回对象、`GetHitItems` 的列表或 `QueryByRect` 的矩形查询的调用方，需要自行维护对象集合；2.0 的公开点查询只返回 `bool`。 |
+| `ControlItem`、`PolygonItemBase`、`Polygon2DItem`、`CollisionPloygon2DItem`（旧版拼写）、`CollisionShape2DItem` | 将对应的 Godot 节点直接传给 `RegisterClickArea(node)`。自定义 `IQuadTreeItem` 实现需改用受支持的节点几何。 |
+| `Win32APIBridge`、`WindowHandler`，包括旧的句柄注册、强制或过滤样式、`RefreshStyle` 方法 | 穿透控制改用 `BindWindow(window, mode)` 和 `UnbindWindow(window)`。若宿主还管理其他 Win32 样式位，这部分由宿主负责。 |
+| 示例脚本 `test_pass_through_editor.RefreshQuadTreeDraw()` | 删除旧信号连接与手动刷新调用。保留场景中的调试节点即可，可见时会逐帧绘制当前窗口的热区。 |
+
+#### 破坏性更新：接口和调用方式变化
+
+- **自定义后端**：`IPassthroughProvider` 现在继承 `IDisposable`，移除了 `Window` 属性和 `Initialize(Window)`。实现方在构造时接收窗口，提供 `SetClickthrough(bool through)`，并在 `Dispose()` 释放绑定。
+- **内置后端**：`WindowsPassthroughProvider` 和 `DefaultPassthroughProvider` 现为 `sealed`，已移除无参构造、公开的 `Window` 属性和 `Initialize(Window)`。直接构造时分别使用 `new WindowsPassthroughProvider(window)`（Windows 构建）和 `new DefaultPassthroughProvider(window, supported)`。原先继承它们的类型需改为实现接口。
+- **C# 命名参数**：四个注册方法的参数统一命名为 `node`。旧代码中的 `RegisterControlClickArea(ctrl: …)`、`RegisterPolygon2DClickArea(poly: …)`、`RegisterCollisionPolygon2DClickArea(poly: …)`、`RegisterCollisionShape2DClickArea(shape: …)` 改用 `node:` 或位置参数。`SetClickthrough(clickthrough: true)` 同理改为 `SetClickthrough(true)`。
+
+#### 保留的兼容 API 与行为变化
+
+| API | 升级时需要注意 |
+| --- | --- |
+| `Initialize(window, camera, maxDepth, maxItemCount, keepExistingAreas)` | 签名保留。**已废弃的调优参数** `maxDepth`、`maxItemCount` 仍可传入，但不再生效。`keepExistingAreas = false` 只清除指定窗口的区域。新代码建议使用 `BindWindow`。 |
+| `Camera`、`SetMainCamera(camera)`、`Initialize` 的 `camera` 参数 | 作为兼容入口保留，仅保存相机引用。命中跟随目标 Viewport 和 CanvasLayer 的实际变换。 |
+| `HasClickAreaAtPoint(pos)` | **坐标语义变化**：传主窗口的 Viewport 坐标。过去为世界区域传世界坐标的代码需要转换。例如检测鼠标时用 `window.get_mouse_position()`；指定子窗时用 `HasWindowClickAreaAtPoint(window, point)`。 |
+| `RegisterClickArea` 及四个按类型注册入口 | 节点需已入树且直属的 Viewport 为可绑定的原生 Window。可在节点的 `_ready()` 中注册。离树时自动注销，重新入树后需要重新注册；重复注册会刷新已有几何。 |
+| `QuadTreeUpdate`、`ForceClickable` | 旧信号名保留，表示注册区域发生更新。旧的树结构已移除。`ForceClickable` 现在反映通过 `Initialize` 指定的主窗口是否持有拖拽。 |
+
+新增 `BindWindow`、`UnbindWindow`、`InputMode`、`HasWindowClickAreaAtPoint` 和 `BackendCapability`。使用例见上方的「运行示例」与「多窗用法」。
 
 ### v1.1.2
 

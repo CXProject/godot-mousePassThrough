@@ -6,7 +6,10 @@
 [node name="TestScene" type="Node2D" unique_id=846472212]
 script = ExtResource("1_aha2c")
 
-[node name="DrawGizmo" type="Node2D" parent="." unique_id=1556574122]
+[node name="DebugLayer" type="CanvasLayer" parent="."]
+layer = 100
+
+[node name="DrawGizmo" type="Node2D" parent="DebugLayer" unique_id=1556574122]
 script = ExtResource("4_pci53")
 
 [node name="Button" type="Button" parent="." unique_id=1497004377]
