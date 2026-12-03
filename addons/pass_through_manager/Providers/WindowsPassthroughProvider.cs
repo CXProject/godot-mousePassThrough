@@ -1,58 +1,50 @@
 #if GODOT_WINDOWS
 using Godot;
+using System;
+using System.Runtime.InteropServices;
 
-/// <summary>
-/// window平台的穿透功能实现
-/// </summary>
-public class WindowsPassthroughProvider : IPassthroughProvider
+public sealed class WindowsPassthroughProvider : IPassthroughProvider
 {
-        private const uint WsExTransparent = 0x00000020;                // Makes the window "clickable through"
-                                                                        // check https://learn.microsoft.com/en-us/windows/win32/winmsg/extended-window-styles 
-                                                                        // 缓存句柄
+    private const int ExStyle = -20;
+    private const uint Transparent = 0x20, Layered = 0x80000, Owned = Transparent | Layered;
+    private readonly Window window;
+    private IntPtr handle;
+    private uint original;
+    // Property belongs to this HWND lifetime, including when Windows recycles its numeric value.
+    private readonly string marker = "GodotPassthrough-" + Guid.NewGuid().ToString("N");
 
-        public Window Window { get; private set; }
-        private bool? _appliedClickthrough;
+    [DllImport("user32", EntryPoint="GetWindowLongW")] private static extern uint GetWindowLong(IntPtr hwnd, int index);
+    [DllImport("user32", EntryPoint="SetWindowLongW")] private static extern int SetWindowLong(IntPtr hwnd, int index, uint value);
+    [DllImport("user32", CharSet=CharSet.Unicode)] private static extern bool SetProp(IntPtr hwnd, string name, IntPtr value);
+    [DllImport("user32", CharSet=CharSet.Unicode)] private static extern IntPtr GetProp(IntPtr hwnd, string name);
+    [DllImport("user32", CharSet=CharSet.Unicode)] private static extern IntPtr RemoveProp(IntPtr hwnd, string name);
 
-        public void Initialize(Window window)
-        {
-                if (GodotObject.IsInstanceValid(Window) && Window != window)
-                        Win32APIBridge.UnregisterWindowHandle(Window);
-                Window = window;
-                _appliedClickthrough = null;
-                Win32APIBridge.RegisterWindowHandle(window);
-                // We can set the properties already from here
-                SetClickthrough(false);
+    public WindowsPassthroughProvider(Window window) { this.window = window; }
+
+    public void SetClickthrough(bool through)
+    {
+        var id = window.GetWindowId();
+        var next = id < 0 ? IntPtr.Zero : (IntPtr)DisplayServer.WindowGetNativeHandle(DisplayServer.HandleType.WindowHandle, id);
+        if (next != handle || (handle != IntPtr.Zero && GetProp(handle, marker) == IntPtr.Zero)) {
+            Dispose();
+            if (next == IntPtr.Zero || !SetProp(next, marker, (IntPtr)1)) return;
+            handle = next;
+            original = GetWindowLong(handle, ExStyle) & Owned;
         }
+        if (handle == IntPtr.Zero) return;
+        uint current = GetWindowLong(handle, ExStyle);
+        uint desired = (current & ~Owned) | Layered | (through ? Transparent : 0);
+        if (desired != current) SetWindowLong(handle, ExStyle, desired);
+    }
 
-        public void Dispose()
-        {
-                if (GodotObject.IsInstanceValid(Window))
-                        Win32APIBridge.UnregisterWindowHandle(Window);
-                Window = null;
-                _appliedClickthrough = null;
+    public void Dispose()
+    {
+        if (handle != IntPtr.Zero && RemoveProp(handle, marker) != IntPtr.Zero) {
+            uint style = GetWindowLong(handle, ExStyle);
+            uint restored = (style & ~Owned) | original;
+            if (restored != style) SetWindowLong(handle, ExStyle, restored);
         }
-
-        // 同godot提供的polygon api不同，这里只提供要么都穿透，要么都不穿透。
-        public void SetClickthrough(bool clickthrough)
-        {
-                if (!GodotObject.IsInstanceValid(Window)) return;
-                if (_appliedClickthrough != clickthrough)
-                {
-                        if (clickthrough)
-                        {
-                                Win32APIBridge.RegisterForceStyle(Window, WsExTransparent);
-                                Win32APIBridge.UnRegisterFilterStyle(Window, WsExTransparent);
-                        }
-                        else
-                        {
-                                Win32APIBridge.UnRegisterForceStyle(Window, WsExTransparent);
-                                Win32APIBridge.RegisterFilterStyle(Window, WsExTransparent);
-                        }
-                        _appliedClickthrough = clickthrough;
-                }
-
-                // Godot 修改置顶等窗口标志后，可能需要恢复穿透样式。
-                Win32APIBridge.RefreshStyle(Window);
-        }
+        handle = IntPtr.Zero;
+    }
 }
 #endif

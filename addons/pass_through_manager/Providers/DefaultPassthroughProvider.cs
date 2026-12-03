@@ -1,21 +1,26 @@
 using Godot;
-using System;
 
-/// <summary>
-/// 用godot api 实现穿透，适用于 mac linux
-/// </summary>
-public class DefaultPassthroughProvider : IPassthroughProvider
+public sealed class DefaultPassthroughProvider : IPassthroughProvider
 {
-	private Vector2[] _emptyClickArea = { new Vector2(0, 0), new Vector2(0, 0), new Vector2(0, 0) };
-	public Window Window { get; private set; }
-	public void Initialize(Window window)
-	{
-		Window = window;
-	}
-
-	public void SetClickthrough(bool clickthrough)
-	{
-		Window.MousePassthroughPolygon = clickthrough ? _emptyClickArea : null;
-	}
-
+    private readonly Window window;
+    private readonly bool supported;
+    private readonly Vector2[] original;
+    private readonly Vector2[] empty = { Vector2.Zero, Vector2.Zero, Vector2.Zero };
+    private bool? applied;
+    public DefaultPassthroughProvider(Window window, bool supported)
+    {
+        this.window = window;
+        this.supported = supported;
+        if (supported) original = window.MousePassthroughPolygon;
+    }
+    public void SetClickthrough(bool through)
+    {
+        if (!supported || applied == through) return;
+        window.MousePassthroughPolygon = through ? empty : original;
+        applied = through;
+    }
+    public void Dispose()
+    {
+        if (supported) window.MousePassthroughPolygon = original;
+    }
 }

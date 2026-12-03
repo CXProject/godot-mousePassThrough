@@ -1,0 +1,79 @@
+using Godot;
+using System;
+using System.IO;
+
+public partial class PairReplay : Node
+{
+    public override void _Ready() => Callable.From(Run).CallDeferred();
+
+    private async void Run()
+    {
+        try {
+            if (DisplayServer.GetName() != "headless") throw new InvalidOperationException("headless display required");
+            var manager = PassthroughManager.Instance;
+            var display = GetWindow();
+            display.GuiEmbedSubwindows = false;
+            var pair = GD.Load<PackedScene>("res://addons/pass_through_manager/Examples/paired_windows.tscn").Instantiate();
+            AddChild(pair);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            var child = pair.Get("interaction").As<Window>();
+            var surface = pair.Get("surface").As<ColorRect>();
+            var inside = surface.Position + new Vector2(8, 8);
+            var outside = surface.Position + surface.Size + Vector2.One;
+            using var csv = new StreamWriter(OS.GetEnvironment("PT_OUTPUT"));
+            csv.WriteLine("round,case,passed");
+            int failures = 0;
+            for (int round = 0; round < 105; round++) {
+                void Check(string name, bool passed) {
+                    csv.WriteLine($"{round},{name},{passed}");
+                    if (!passed) failures++;
+                }
+                Check("interaction-hit", manager.HasWindowClickAreaAtPoint(child, inside));
+                Check("display-has-no-hotspot", !manager.HasWindowClickAreaAtPoint(display, inside));
+                Check("interaction-blank", !manager.HasWindowClickAreaAtPoint(child, outside));
+                surface.Hide();
+                Check("hidden-surface", !manager.HasWindowClickAreaAtPoint(child, inside));
+                surface.Show();
+                child.Hide();
+                child.Show();
+                Check("reshown-hotspot", manager.HasWindowClickAreaAtPoint(child, inside));
+                var originalColor = surface.Color;
+                using var button = new InputEventMouseButton { ButtonIndex=MouseButton.Left, Position=inside, Pressed=true };
+                child.PushInput(button, true);
+                Check("viewport-dispatch", surface.Color != originalColor);
+                button.Pressed = false;
+                child.PushInput(button, true);
+                var oldColor = surface.Color;
+                button.Position = outside;
+                button.Pressed = true;
+                child.PushInput(button, true);
+                button.Pressed = false;
+                child.PushInput(button, true);
+                Check("viewport-blank", surface.Color == oldColor);
+                display.ContentScaleFactor = round % 2 == 0 ? 1.0f : 1.25f;
+                pair.Call("_align");
+                Check("paired-content-scale", child.ContentScaleFactor == display.ContentScaleFactor);
+                var upper = new Window { Visible=false, ForceNative=true };
+                AddChild(upper);
+                upper.Show();
+                var upperArea = new ColorRect { Position=surface.Position, Size=surface.Size / 2 };
+                upper.AddChild(upperArea);
+                manager.RegisterClickArea(upperArea);
+                Check("overlap", manager.HasWindowClickAreaAtPoint(upper, inside) &&
+                    manager.HasWindowClickAreaAtPoint(child, inside));
+                var lowerOnly = surface.Position + surface.Size * 0.75f;
+                Check("lower-only", !manager.HasWindowClickAreaAtPoint(upper, lowerOnly) &&
+                    manager.HasWindowClickAreaAtPoint(child, lowerOnly));
+                upper.Free();
+                Check("other-window-survives-close", manager.HasWindowClickAreaAtPoint(child, inside));
+                manager.UnbindWindow(child);
+                Check("unbound", !manager.HasWindowClickAreaAtPoint(child, inside));
+                manager.BindWindow(child, PassthroughManager.InputMode.Hotspots);
+                manager.RegisterClickArea(surface);
+                Check("rebound", manager.HasWindowClickAreaAtPoint(child, inside));
+            }
+            GD.Print($"105 pair repetitions, {failures} failed checks");
+            GetTree().Quit(failures == 0 ? 0 : 1);
+        } catch (Exception ex) { GD.PushError(ex.ToString()); GetTree().Quit(1); }
+    }
+}

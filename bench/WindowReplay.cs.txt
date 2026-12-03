@@ -1,0 +1,92 @@
+using Godot;
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Collections.Generic;
+using System.Linq;
+
+public partial class WindowReplay : Node
+{
+    private readonly List<Window> windows = new();
+    public static readonly int[] Queries = new int[4];
+    public static readonly Dictionary<Window,int> Ids = new();
+    public static int Samples;
+    private readonly List<(double gpu,long memory)> frames = new();
+    private PassthroughManager manager;
+    private int step = -30;
+    private TimeSpan cpuStart;
+    private long wallStart;
+    private readonly Process process = Process.GetCurrentProcess();
+    private string prefix;
+    public override void _Ready() => Callable.From(Setup).CallDeferred();
+    private void Setup()
+    {
+        try {
+            manager = PassthroughManager.Instance;
+            manager.SetProcess(false);
+            string[] config = OS.GetEnvironment("PT_LAYOUT").Split('-');
+            int count = int.Parse(config[0]);
+            bool pair = config[1] == "pair";
+            prefix = OS.GetEnvironment("PT_OUTPUT");
+            for (int i=0; i<count; i++) {
+                var window = i==0 ? GetWindow() : new Window { Visible=false, ForceNative=true, Transparent=true, Borderless=true };
+                if (i>0) AddChild(window);
+                window.TransparentBg = true;
+                window.Size = new(320,200);
+                window.Position = new(80 + (config[2]=="apart" ? 322*i : 0),80);
+                window.Show();
+                Ids.Add(window,i);
+                windows.Add(window);
+                var mode = pair && i==0 ? PassthroughManager.InputMode.AlwaysThrough : PassthroughManager.InputMode.Hotspots;
+                if (!manager.BindWindow(window,mode)) throw new InvalidOperationException("expected native test window");
+                if (!pair || i==0) window.AddChild(new ColorRect { Size=new(320,200),Color=new Color(.1f,.3f,.5f,.4f) });
+                if (mode == PassthroughManager.InputMode.Hotspots) {
+                    int n = config[1]=="total" ? 128/count : 128;
+                    for (int j=0;j<n;j++) {
+                        var region = new ColorRect { Position=new(5+j%16*15,5+j/16*15),Size=new(8,8), Color=Colors.Gold };
+                        window.AddChild(region);
+                        manager.RegisterClickArea(region);
+                    }
+                }
+                RenderingServer.ViewportSetMeasureRenderTime(window.GetViewportRid(),true);
+            }
+            RunCore();
+        } catch(Exception error) { GD.PushError(error.ToString()); GetTree().Quit(1); }
+    }
+    private void Cursor(int frame)
+    {
+        var window = windows[frame % windows.Count];
+        CoreReplay.Desktop = window.Position + (frame%3==2 ? new Vector2(300,175) : new Vector2(8,8));
+    }
+    private void RunCore()
+    {
+        using var file = new StreamWriter(prefix+".csv");
+        file.WriteLine("step,freq,ticks,bytes,samples,q0,q1,q2,q3,reads,writes");
+        for (int i=-300;i<5000;i++) {
+            Cursor(i+300);
+            Array.Clear(Queries);
+            Samples=CoreReplay.Reads=CoreReplay.Writes=0;
+            long before=GC.GetAllocatedBytesForCurrentThread(), start=Stopwatch.GetTimestamp();
+            manager._Process(1.0/60);
+            long end=Stopwatch.GetTimestamp(), bytes=GC.GetAllocatedBytesForCurrentThread()-before;
+            if (i>=0) file.WriteLine($"{i},{Stopwatch.Frequency},{end-start},{bytes},{Samples},{Queries[0]},{Queries[1]},{Queries[2]},{Queries[3]},{CoreReplay.Reads},{CoreReplay.Writes}");
+        }
+    }
+    public override void _Process(double delta)
+    {
+        if (windows.Count==0) return;
+        Cursor(step+30);
+        manager._Process(delta);
+        if (step==0) { cpuStart=process.TotalProcessorTime; wallStart=Stopwatch.GetTimestamp(); }
+        if (step>=0) {
+            process.Refresh();
+            frames.Add((windows.Sum(w=>RenderingServer.ViewportGetMeasuredRenderTimeGpu(w.GetViewportRid())),process.WorkingSet64));
+        }
+        if (++step < 120) return;
+        double cpu=(process.TotalProcessorTime-cpuStart).TotalSeconds / Stopwatch.GetElapsedTime(wallStart).TotalSeconds;
+        using var file=new StreamWriter(prefix+".frames.csv");
+        file.WriteLine("frame,gpu_ms,working_set_bytes,cpu_cores");
+        for (int i=0;i<frames.Count;i++) file.WriteLine(FormattableString.Invariant($"{i},{frames[i].gpu},{frames[i].memory},{cpu}"));
+        GetTree().Quit();
+    }
+}

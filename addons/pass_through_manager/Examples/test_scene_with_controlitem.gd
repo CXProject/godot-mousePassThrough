@@ -13,7 +13,7 @@ var _color_rect_uses_alternate_color := false
 
 
 func _ready() -> void:
-	PassthroughManager.Initialize(get_window(), null, 7, 1, true)
+	PassthroughManager.BindWindow(get_window(), 0)
 
 	PassthroughManager.RegisterControlClickArea(button)
 	PassthroughManager.RegisterControlClickArea(color_rect)
@@ -46,15 +46,15 @@ func _verify_control_click_areas() -> void:
 	_assert_control_center_is_clickable(button)
 	_assert_control_center_is_clickable(color_rect)
 	assert(
-		not PassthroughManager.HasClickAreaAtPoint(Vector2.ZERO),
+		not PassthroughManager.HasWindowClickAreaAtPoint(get_window(), Vector2.ZERO),
 		"未注册 Control 的空白区域不应被识别为可点击区域。"
 	)
 	print("[ControlItem test] Control 点击区域注册及命中检测通过。")
 
 
 func _assert_control_center_is_clickable(control: Control) -> void:
-	var center := control.get_global_rect().get_center()
+	var center := control.get_global_transform_with_canvas() * (control.size / 2)
 	assert(
-		PassthroughManager.HasClickAreaAtPoint(center),
+		PassthroughManager.HasWindowClickAreaAtPoint(get_window(), center),
 		"%s 的中心点 %s 应被识别为可点击区域。" % [control.name, center]
 	)

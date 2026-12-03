@@ -2,26 +2,20 @@ extends Node2D
 
 @export var cam: Camera2D = null
 
-# Called when the node enters the scene tree for the first time.
-func _ready() -> void:
-	PassthroughManager.Initialize(get_window(), cam, 7, 1, true)
-	pass # Replace with function body.
-
 var start_screen_pos: Vector2
 var start_cam_pos: Vector2
-var is_dragging: bool = false
-var is_dragging_dir: bool = false
-var drag_start_world_pos: Vector2
+var is_dragging := false
 
+func _ready() -> void:
+	PassthroughManager.BindWindow(get_window(), 0)
 func _input(event: InputEvent) -> void:
 	_set_camera(event)
-	pass
 
 func _set_camera(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
-		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+		if event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			cam.zoom *= 1.1
-		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			cam.zoom /= 1.1
 		elif event.button_index == MOUSE_BUTTON_RIGHT:
 			if event.pressed:

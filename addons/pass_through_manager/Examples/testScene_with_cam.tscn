@@ -49,7 +49,10 @@ script = ExtResource("3_41bsm")
 [node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="moveIcon4/Area2D" unique_id=420770734]
 polygon = PackedVector2Array(-61, -59, -60, 60, 64, 62, 63, -62)
 
-[node name="DrawGizmo" type="Node2D" parent="." unique_id=1556574122]
+[node name="DebugLayer" type="CanvasLayer" parent="."]
+layer = 100
+
+[node name="DrawGizmo" type="Node2D" parent="DebugLayer" unique_id=1556574122]
 position = Vector2(-152, -191)
 script = ExtResource("4_3whw2")
 
