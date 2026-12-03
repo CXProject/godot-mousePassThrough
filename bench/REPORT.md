@@ -61,6 +61,14 @@
 
 所有扩展布局均为 0 B/步，最多采样一次桌面光标。配对配置每步读取两次窗口样式，显示窗查询次数为 0，交互窗为 1。四窗分离时各窗平均查询 0.25 次，重叠时各窗平均查询 1 次。
 
+## 无界面补验与错投定位
+
+在 Godot 的 headless 显示后端加载实际配对示例，关闭子窗口嵌入，运行 105 轮，每轮 13 项，共 1,365 项通过。测试向指定 Viewport 投递内存中的鼠标事件，检查热区点击会变色、空白点击保持原色、内容缩放同步、窗口区域隔离、隐藏重显、上层关闭、解绑和重新绑定。该测试只覆盖 Godot 窗口与控件层。实际 HWND 的点击归属与样式生效时间仍沿用上节的 Windows 实测结论。[逐轮结果](pair-headless.csv)
+
+100 次 Windows 记录中的四次双窗错投集中在第 78 轮的重显、关闭、重建，以及第 79 轮的首次稳态点击（轮号从 0 开始）。四次均由下层应用收到完整的按下和释放。原回放器在上层隐藏或关闭后沿用旧 HWND，导致这两类场景的旧样式采样无法判读。接收器日志独立于样式读取，错投计数仍然有效。回放器现按可见窗口采样，并记录跨界前、按下前、释放前的样式以及按下前的光标和窗口位置。
+
+插件在已绑定窗口的重显通知中立即重建后端并应用输入模式，避免等待下一次帧更新。目前没有独立 Windows 图形会话，修订后的真实点击归属和延迟有待复测。工作电脑可使用下面的无界面命令；真实输入回放仅在专用 Windows 测试环境执行。
+
 ## 重跑与原始数据
 
 在实现分支根目录执行以下 PowerShell 命令。将路径设置为本机对应检出和 Godot 安装位置；输出目录应为新目录。真实输入测试会临时占用已解锁的图形会话，按住 Esc 可结束。
@@ -70,6 +78,7 @@ $baseline = 'C:/Users/cx/.codex/worktrees/passthrough-baseline/mousePassThrough_
 $godot = 'D:/Godot_v4.6.1-stable_mono_win64/Godot_v4.6.1-stable_mono_win64.exe'
 python bench/run.py --baseline $baseline --godot $godot --out bench/results/recheck-core --rounds 7 --samples 10000
 python bench/geometry.py --baseline $baseline --godot $godot --out bench/results/recheck-geometry
+python bench/geometry.py --baseline $baseline --godot $godot --pair-headless --out bench/results/recheck-headless-pair
 python bench/geometry.py --baseline $baseline --godot $godot --lifecycle --out bench/results/recheck-lifecycle
 python bench/scale.py --godot $godot --out bench/results/recheck-scale
 python bench/private_desktop.py bench/desktop.py --baseline $baseline --godot $godot --out bench/results/recheck-desktop --pairs 7 --repeats 15

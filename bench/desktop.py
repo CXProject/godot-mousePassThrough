@@ -97,11 +97,12 @@ def replay(a, project, name, topology, block=0):
         u.ClientToScreen(hwnd, c.byref(origin))
         with prefix.with_suffix(".csv").open("x",newline="") as f:
             writer = csv.writer(f)
-            writer.writerow(("round","case","interval_ms","expected","received","lost","extra","correct","down_us","up_us","style_delay_us","pre_release_exstyle"))
+            writer.writerow(("round","case","interval_ms","expected","received","lost","extra","correct","down_us","up_us","style_delay_us","pre_release_exstyle","before_press_exstyle","press_x","press_y","window_x","window_y","before_cross_exstyle"))
             def click(r, case, target, expected, delay=.06, drag=False):
                 move(370,280)
                 time.sleep(.045 + ((r + block*a.repeats)*7 % 17)/1000)
                 counts = len(lines(app)), len(lines(under))
+                before_cross_style = u.GetWindowLongW(hwnd,-20)
                 move(*target)
                 crossed = time.perf_counter_ns()
                 style_time = None
@@ -113,6 +114,10 @@ def replay(a, project, name, topology, block=0):
                 physical = w.POINT()
                 if not u.GetCursorPos(c.byref(physical)) or (physical.x,physical.y)!=(origin.x+target[0]-120,origin.y+target[1]-120):
                     raise RuntimeError("cursor moved independently during the scheduled replay")
+                current_origin = w.POINT()
+                if not u.ClientToScreen(hwnd, c.byref(current_origin)):
+                    raise RuntimeError("target window disappeared before button press")
+                press_style = u.GetWindowLongW(hwnd,-20)
                 down = time.time_ns()//1000
                 button(True)
                 time.sleep(.025)
@@ -128,7 +133,8 @@ def replay(a, project, name, topology, block=0):
                 events.sort(key=lambda e: int(e[2]))
                 actual = [e[0]+"/"+e[1] for e in events]
                 writer.writerow((r,case,delay*1000,expected," ".join(actual),max(0,2-len(actual)),
-                    max(0,len(actual)-2),actual == [expected+"/down",expected+"/up"],down,up,style_time,pre_release_style))
+                    max(0,len(actual)-2),actual == [expected+"/down",expected+"/up"],down,up,style_time,pre_release_style,press_style,
+                    physical.x,physical.y,current_origin.x,current_origin.y,before_cross_style))
                 f.flush()
                 if not actual and case in ("blank","pair-blank"):
                     require_unlocked_session()
@@ -149,12 +155,13 @@ def replay(a, project, name, topology, block=0):
                 if multi:
                     click(r,"lower",(255,170),"A")
                     send("hide")
+                    hwnd = overlay("A")
                     click(r,"hidden",(170,170),"A")
                     send("show")
                     hwnd = overlay("B")
                     click(r,"shown",(170,170),"B")
-                    hwnd = overlay("B")
                     send("close")
+                    hwnd = overlay("A")
                     click(r,"closed",(170,170),"A")
                     send("recreate")
                     hwnd = overlay("B")

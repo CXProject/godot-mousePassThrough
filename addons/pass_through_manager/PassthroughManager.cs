@@ -61,7 +61,10 @@ public partial class PassthroughManager : Node
             windows.Add(window, binding);
             binding.Exit = () => UnbindWindow(window);
             binding.Cancel = () => binding.Drag = 0;
-            binding.Hide = () => { if (!window.Visible) Suspend(binding); };
+            binding.Hide = () => {
+                if (window.Visible) ApplyInitial(binding);
+                else Suspend(binding);
+            };
             binding.Input = ev => {
                 if (ev is not InputEventMouseButton button || binding.Mode != InputMode.Hotspots) return;
                 if (button.ButtonIndex < MouseButton.Left || button.ButtonIndex > MouseButton.Middle) return;
