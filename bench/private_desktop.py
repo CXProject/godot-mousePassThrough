@@ -26,7 +26,36 @@ class Process(c.Structure):
     _fields_ = [("process", w.HANDLE), ("thread", w.HANDLE), ("pid", w.DWORD), ("tid", w.DWORD)]
 
 
+class SessionState(c.Structure):
+    _fields_ = [("session_id", w.DWORD), ("connection", c.c_int), ("flags", w.LONG)]
+
+
+class SessionData(c.Union):
+    # WTSINFOEX_LEVEL1 contains LARGE_INTEGER fields and is 8-byte aligned.
+    _fields_ = [("state", SessionState), ("alignment", c.c_int64)]
+
+
+class SessionInfo(c.Structure):
+    _fields_ = [("level", w.DWORD), ("data", SessionData)]
+
+
+def require_unlocked_session():
+    api = c.WinDLL("wtsapi32", use_last_error=True)
+    buffer, size = w.LPVOID(), w.DWORD()
+    if not api.WTSQuerySessionInformationW(None, -1, 25, c.byref(buffer), c.byref(size)):
+        raise c.WinError(c.get_last_error())
+    try:
+        if size.value < c.sizeof(SessionInfo):
+            raise RuntimeError("Windows returned an incomplete session status")
+        info = c.cast(buffer, c.POINTER(SessionInfo)).contents
+        if info.level != 1 or info.data.state.connection != 0 or info.data.state.flags != 1:
+            raise RuntimeError("Real input replay requires an active, unlocked Windows session")
+    finally:
+        api.WTSFreeMemory(buffer)
+
+
 def run(args):
+    require_unlocked_session()
     name = "PT-" + uuid.uuid4().hex
     original = u.OpenInputDesktop(0, False, 0x100)
     if not original:
@@ -53,10 +82,11 @@ def run(args):
             k.CloseHandle(w.HANDLE(proc.process))
     finally:
         restored = u.SwitchDesktop(original)
+        restore_error = c.get_last_error()
         u.CloseDesktop(desktop)
         u.CloseDesktop(original)
         if not restored:
-            raise c.WinError(c.get_last_error())
+            raise c.WinError(restore_error)
 
 
 if __name__ == "__main__":

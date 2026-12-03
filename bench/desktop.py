@@ -12,7 +12,7 @@ import time
 import traceback
 
 from run import HERE, stage
-from private_desktop import u
+from private_desktop import require_unlocked_session, u
 
 
 from receiver import receiver
@@ -58,7 +58,7 @@ def replay(a, project, name, topology, block=0):
         serial += 1
         pending = command.with_suffix(".pending")
         pending.write_text(f"{serial} {command_name}")
-        os.replace(pending, command)
+        os.rename(pending, str(command) + "." + str(serial))
         wait_for(lambda: f"ack,{serial}" in lines(app))
 
     def move(x, y):
@@ -130,6 +130,8 @@ def replay(a, project, name, topology, block=0):
                 writer.writerow((r,case,delay*1000,expected," ".join(actual),max(0,2-len(actual)),
                     max(0,len(actual)-2),actual == [expected+"/down",expected+"/up"],down,up,style_time,pre_release_style))
                 f.flush()
+                if not actual and case in ("blank","pair-blank"):
+                    require_unlocked_session()
             for r in range(a.repeats):
                 if topology == "pair":
                     click(r,"pair-hit",(170,170),"B")

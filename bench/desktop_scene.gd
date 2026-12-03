@@ -77,13 +77,15 @@ func record(event: InputEvent, receiver: String) -> void:
 		output.flush()
 
 func _process(_delta: float) -> void:
-	if not FileAccess.file_exists(command_path):
+	var incoming := "%s.%d" % [command_path, sequence + 1]
+	if not FileAccess.file_exists(incoming):
 		return
-	var line := FileAccess.get_file_as_string(command_path).strip_edges()
+	var line := FileAccess.get_file_as_string(incoming).strip_edges()
 	var parts := line.split(" ")
 	if parts.size() != 2 or int(parts[0]) <= sequence:
 		return
 	sequence = int(parts[0])
+	DirAccess.remove_absolute(incoming)
 	match parts[1]:
 		"move": root.position += Vector2i(11, 7); root.size += Vector2i(3, 2)
 		"reset": root.position = Vector2i(120, 120); root.size = Vector2i(320, 220)
