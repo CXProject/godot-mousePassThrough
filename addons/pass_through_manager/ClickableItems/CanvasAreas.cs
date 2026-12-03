@@ -1,7 +1,7 @@
 using Godot;
 using System.Collections.Generic;
 
-// Large canvases use a coarse grid. Oversized shapes stay in a short fallback list.
+// Large canvases use a coarse grid. Oversized shapes and live geometry are checked separately.
 internal sealed class CanvasAreas
 {
     public readonly List<ClickArea> All = new();
@@ -29,7 +29,7 @@ internal sealed class CanvasAreas
     {
         var old = area.Bounds;
         area.Refresh();
-        if (cells == null || old == area.Bounds) return;
+        if (area.HasLiveGeometry || cells == null || old == area.Bounds) return;
         IndexBounds(area, old, false);
         Index(area, true);
     }
@@ -40,7 +40,7 @@ internal sealed class CanvasAreas
     {
         var first = Cell(bounds.Position);
         var last = Cell(bounds.End);
-        if ((long)last.X-first.X > 8 || (long)last.Y-first.Y > 8) {
+        if (area.HasLiveGeometry || (long)last.X-first.X > 8 || (long)last.Y-first.Y > 8) {
             if (add) large.Add(area); else large.Remove(area);
             return;
         }

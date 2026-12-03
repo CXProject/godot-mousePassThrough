@@ -131,7 +131,7 @@ public partial class PassthroughManager : Node
     public void RegisterClickArea(CanvasItem root)
     {
         if (root == null || !root.IsInsideTree() || root.GetViewport() is not Window window ||
-            root is not (Control or Polygon2D or CollisionPolygon2D or CollisionShape2D)) return;
+            root is not (Control or Polygon2D or CollisionPolygon2D or CollisionShape2D or Sprite2D or AnimatedSprite2D or IPassthroughHitArea)) return;
         if (!windows.TryGetValue(window, out var binding)) {
             if (!BindWindow(window)) return;
             binding = windows[window];
@@ -145,6 +145,14 @@ public partial class PassthroughManager : Node
         list.Add(area);
         areas.Add(root, area);
         dirty = true;
+    }
+
+    public bool SetSpritePixelHitTest(CanvasItem node, bool enabled)
+    {
+        if (node is not (Sprite2D or AnimatedSprite2D) || node is IPassthroughHitArea ||
+            !areas.TryGetValue(node, out var area)) return false;
+        area.PixelHitTest = enabled;
+        return true;
     }
 
     public void RegisterControlClickArea(Control node) => RegisterClickArea(node);

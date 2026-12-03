@@ -7,6 +7,9 @@ internal sealed class ClickArea
     public readonly Window Window;
     public readonly Rid Canvas;
     public Action Exit;
+    private readonly SpriteAlpha spriteAlpha;
+    public bool PixelHitTest { get; set; } = true;
+    public bool HasLiveGeometry => spriteAlpha != null || Node is IPassthroughHitArea;
     private Transform2D inverse;
     private bool invertible;
     public Rect2 Bounds { get; private set; }
@@ -21,6 +24,7 @@ internal sealed class ClickArea
         Node = node;
         Window = node.GetWindow();
         Canvas = node.GetCanvas();
+        if (node is Sprite2D or AnimatedSprite2D) spriteAlpha = new SpriteAlpha();
         Refresh();
     }
 
@@ -31,6 +35,12 @@ internal sealed class ClickArea
         if (!invertible) return;
         inverse = transform.AffineInverse();
         switch (Node) {
+            case IPassthroughHitArea custom:
+                localBounds = custom.GetLocalClickBounds();
+                break;
+            case Sprite2D or AnimatedSprite2D:
+                localBounds = spriteAlpha.Refresh(Node);
+                break;
             case Control control:
                 localBounds = new Rect2(Vector2.Zero, control.Size);
                 break;
@@ -55,12 +65,15 @@ internal sealed class ClickArea
 
     internal void Draw(Node2D overlay, Transform2D canvasToOverlay, Color color)
     {
+        if (HasLiveGeometry) Refresh();
         if (!invertible || !Node.IsVisibleInTree()) return;
         if (Node is CollisionPolygon2D collision && collision.Disabled) return;
         if (Node is CollisionShape2D collider && collider.Disabled) return;
         var toOverlay = canvasToOverlay * inverse.AffineInverse();
         overlay.DrawSetTransformMatrix(toOverlay);
-        if (polygon != null) {
+        if (Node is IPassthroughHitArea || (spriteAlpha != null && !PixelHitTest)) overlay.DrawRect(localBounds, color, false, 2, true);
+        else if (spriteAlpha != null) spriteAlpha.Draw(overlay, localBounds, color);
+        else if (polygon != null) {
             if (polygon.Length < 3) return;
             for (int i = 0; i < polygon.Length; i++)
                 overlay.DrawLine(polygon[i] + offset, polygon[(i + 1) % polygon.Length] + offset, color, 2, true);
@@ -73,8 +86,11 @@ internal sealed class ClickArea
 
     public bool Contains(Vector2 point)
     {
+        if (HasLiveGeometry) Refresh();
         if (!invertible || !Bounds.HasPoint(point) || !Node.IsVisibleInTree()) return false;
         var local = inverse * point;
+        if (Node is IPassthroughHitArea custom) return localBounds.HasPoint(local) && custom.ContainsLocalClickPoint(local);
+        if (spriteAlpha != null) return spriteAlpha.Contains(Node, localBounds, local, PixelHitTest);
         if (Node is Control) return localBounds.HasPoint(local);
         if (Node is CollisionPolygon2D collision && collision.Disabled) return false;
         if (polygon != null) return polygon.Length >= 3 && Geometry2D.IsPointInPolygon(local - offset, polygon);

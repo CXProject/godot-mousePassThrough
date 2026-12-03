@@ -1,0 +1,49 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://addons/pass_through_manager/Examples/alpha_animation.gd" id="1"]
+
+[node name="AlphaAnimation" type="Node2D"]
+script = ExtResource("1")
+
+[node name="Image" type="Sprite2D" parent="."]
+position = Vector2(24, 60)
+centered = false
+
+[node name="Flipbook" type="AnimatedSprite2D" parent="."]
+position = Vector2(122, 60)
+centered = false
+
+[node name="Character" type="SubViewport" parent="."]
+size = Vector2i(180, 160)
+transparent_bg = true
+disable_3d = true
+render_target_update_mode = 4
+
+[node name="Skeleton" type="Skeleton2D" parent="Character"]
+
+[node name="Root" type="Bone2D" parent="Character/Skeleton"]
+position = Vector2(24, 70)
+rest = Transform2D(1, 0, 0, 1, 24, 70)
+auto_calculate_length_and_angle = false
+length = 44.0
+
+[node name="Tip" type="Bone2D" parent="Character/Skeleton/Root"]
+position = Vector2(44, 0)
+rest = Transform2D(1, 0, 0, 1, 44, 0)
+auto_calculate_length_and_angle = false
+length = 46.0
+
+[node name="Mesh" type="Polygon2D" parent="Character"]
+skeleton = NodePath("../Skeleton")
+color = Color(0.99, 0.68, 0.22, 1)
+polygon = PackedVector2Array(24,60, 116,60, 116,80, 24,80)
+
+[node name="Patch" type="Polygon2D" parent="Character"]
+color = Color(0.3, 0.85, 0.6, 1)
+polygon = PackedVector2Array(132,18, 154,18, 154,40, 132,40)
+
+[node name="Player" type="AnimationPlayer" parent="Character"]
+
+[node name="Rendered" type="Sprite2D" parent="."]
+position = Vector2(220, 22)
+centered = false

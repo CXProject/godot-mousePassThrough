@@ -1,4 +1,4 @@
-# PassthroughManager 2.0 · Godot 原生窗口鼠标穿透
+# PassthroughManager 2.1 · Godot 原生窗口鼠标穿透
 
 同一场景可以有多个透明原生窗口。每个窗口独立决定哪些位置接收鼠标，并在热区按下后保持接收，直到松开或失焦。插件基于 Godot .NET 4.6.1。
 
@@ -18,7 +18,7 @@ func move_handle(position_in_parent: Vector2) -> void:
 	PassthroughManager.UpdateClickArea($GrabHandle)
 ```
 
-可注册 Control、Polygon2D、CollisionPolygon2D 和 CollisionShape2D。手动修改区域几何或节点、祖先的变换后，调用 `UpdateClickArea` 刷新单个区域，或用 `UpdateAllClickArea` 批量刷新。相机和 CanvasLayer 的变换在查询时读取。隐藏的节点会跳过命中，节点离树时自动注销。显式注销可用 `UnregisterClickArea`。四个按类型注册的原有入口继续可用。
+可注册 Control、Polygon2D、CollisionPolygon2D、CollisionShape2D，以及按透明像素命中的 Sprite2D 和 AnimatedSprite2D。手动修改区域几何或节点、祖先的变换后，调用 `UpdateClickArea` 刷新单个区域，或用 `UpdateAllClickArea` 批量刷新。相机和 CanvasLayer 的变换在查询时读取。隐藏的节点会跳过命中，节点离树时自动注销。显式注销可用 `UnregisterClickArea`。四个按类型注册的原有入口继续可用。
 
 ## 运行示例
 
@@ -30,12 +30,37 @@ func move_handle(position_in_parent: Vector2) -> void:
 | [相机与 CanvasLayer](addons/pass_through_manager/Examples/testScene_with_cam.tscn) | 在图标上滚轮缩放、按住右键平移。比较世界中的图标与画布层中的图标。 |
 | [Control 热区](addons/pass_through_manager/Examples/testScene_with_controlitem.tscn) | 点击按钮、移入或移出色块，查看矩形热区和颜色反馈。 |
 | [多边形与胶囊](addons/pass_through_manager/Examples/testScene_shapes.tscn) | 点击蓝色凹多边形或胶囊，两者旋转 15°。脚本展示几何变化后的刷新方式。 |
+| [透明图片、帧动画与骨骼变形](addons/pass_through_manager/Examples/testScene_alpha_animation.tscn) | 蓝色图片包含透明孔洞，右侧金色网格由双骨骼驱动，绿色多边形由 AnimationPlayer 改写顶点。点击有色部分暂停或继续动画。 |
 | [两个独立交互窗](addons/pass_through_manager/Examples/testScene_two_windows.tscn) | 在部分重叠的 A、B 窗口点击热区，只有收到点击的窗口旋转图形。关闭 B 后 A 可继续交互。 |
 | [显示窗与交互窗配对](addons/pass_through_manager/Examples/paired_windows.tscn) | 点击琥珀色表面切换颜色，表面外由显示窗穿透。 |
 
 ### 在自己的场景显示可点击区域
 
 在目标窗口下新建一个 **CanvasLayer**，将 **Layer** 设为 100（或高于自己的 UI 层），再添加 **Node2D**，挂上 [test_pass_through_editor.cs](addons/pass_through_manager/Examples/test_pass_through_editor.cs)。运行场景即可看到这个窗口已注册的区域。Control 和多边形显示轮廓，CollisionShape2D 使用其形状资源绘制。默认绿色，鼠标命中时变成金色。颜色可在 Inspector 中调整，隐藏该 Node2D 即可关闭显示。该脚本仅负责绘图；注册、更新仍由业务脚本负责。
+
+## 透明像素、骨骼和变形动画
+
+**静态图片和逐帧动画**直接注册显示节点。鼠标对应的源像素 Alpha 大于 0 时命中，透明孔洞可以穿透。支持精灵的居中、偏移、翻转、帧表和图集。切帧与节点变换会在查询时读取。已有 `TextureRect` 按 `Control` 的矩形规则处理。
+
+```gdscript
+PassthroughManager.RegisterClickArea($Sprite2D)
+PassthroughManager.RegisterClickArea($AnimatedSprite2D)
+```
+
+**按节点关闭逐像素判定。** 注册后调用 `PassthroughManager.SetSpritePixelHitTest($Sprite2D, false)`，当前帧矩形内的透明孔洞也会命中，矩形外仍可穿透。传 `true` 可立即恢复逐像素判定。两种模式都跟随当前帧的尺寸、位置和旋转；隐藏或完全淡出的节点均跳过。矩形模式跳过像素读取，调试层显示矩形轮廓。该方法也适用于 `AnimatedSprite2D`，成功时返回 `true`。示例根节点在 Inspector 中分别提供 **Image Pixel Hit Test** 和 **Flipbook Pixel Hit Test** 两个开关。
+
+**骨骼蒙皮、顶点变形或着色器改变透明度**时，将角色绘制到开启 `transparent_bg` 的 `SubViewport` 中，用外层 `Sprite2D` 显示它。设置视口尺寸以覆盖角色所有姿势，角色变形、遮罩和材质放在视口内。注册外层精灵即可按最近完成渲染的合成画面判定。其他已注册区域若覆盖透明孔洞，该位置仍可命中。
+
+```gdscript
+# Character 内包含 Skeleton2D、带权重的 Polygon2D、AnimationPlayer 等。
+$Character.transparent_bg = true
+$Rendered.texture = $Character.get_texture()
+PassthroughManager.RegisterClickArea($Rendered)
+```
+
+普通纹理缓存 CPU 图像，收到资源变化通知后重新读取。对 `ViewportTexture`，只有查询落入纹理范围才需要读回；同一纹理在同一渲染帧共享一次读回结果。GPU 读回会产生同步成本，宜将视口限定在角色需要的范围。实时精灵热区与自定义热区独立于静态网格分桶，查询成本随这类区域数量增长。
+
+**自定义 C# 判定**可在自己的 `CanvasItem` 派生类上实现 [IPassthroughHitArea](addons/pass_through_manager/ClickableItems/IPassthroughHitArea.cs)，再调用同一个 `RegisterClickArea(node)`。用 `GetLocalClickBounds()` 返回涵盖整个热区的局部矩形，用 `ContainsLocalClickPoint(Vector2 point)` 判定矩形内的点。自定义实现优先于内置节点类型。调试脚本显示该自定义区域的包围框。
 
 ## 多窗用法
 
@@ -51,6 +76,31 @@ func move_handle(position_in_parent: Vector2) -> void:
 
 配对示例中的显示窗负责装饰，交互窗使用可见的琥珀色表面接收鼠标。宿主通过 transient 关系、屏幕、位置、大小和内容缩放维持配对；点击交互表面会改变颜色。见 [paired_windows.tscn](addons/pass_through_manager/Examples/paired_windows.tscn)。
 
+## 工作流程与命中原理
+
+### 从注册热区到系统分发点击
+
+1. **绑定窗口并注册节点。** `BindWindow` 为原生窗口保存输入模式、拖拽状态和平台后端。`RegisterClickArea` 按节点所属窗口和画布收集热区，并缓存局部几何、节点变换的逆矩阵，以及包住该区域的画布坐标矩形。
+2. **把桌面光标换算到各窗口。** 在每次 `_Process` 中，需要查询热区的可见窗口共用一次桌面光标采样。先减去窗口在桌面上的位置，再用窗口变换的逆矩阵得到 Viewport 坐标。光标在窗口范围外时直接穿透；在范围内时，再用各画布当前的逆变换得到画布坐标。这样，同一个屏幕位置可以分别对应相机中的世界物体和固定在 CanvasLayer 上的 UI。
+3. **决定整个窗口是否接收输入。** 热区模式下，只要有一个区域命中，后端就将窗口设为可接收；全部未命中则设为穿透。`AlwaysThrough` 和 `WindowBounds` 直接按模式设置，跳过热区查询。在 Windows 上，后端按需更新窗口扩展样式，系统随后按窗口叠放顺序和有效输入表面分发实际点击。热区状态按帧更新，光标刚跨过边缘就按下时，系统可能仍使用上一帧的状态。
+4. **保持拖拽并清理绑定。** 在热区按下鼠标后，起始窗口在拖出区域时继续接收输入；相关按键全部释放或窗口失焦后，恢复按位置判定。区域节点离树会自动注销。窗口隐藏时暂停后端，重显时立即重新应用输入模式，解绑时恢复接管的样式位。
+
+### 怎样判断一个点命中了热区
+
+**先筛候选，再检查形状。** 每个画布起初逐个检查注册区域，命中第一个就返回。注册数首次达到 **256** 时，该画布建立 **64 × 64 画布单位**的均匀网格。每个区域按包围盒加入它覆盖的格子。查询时只访问光标所在格子，并在需要时检查单独存放的超大区域。
+
+对候选区域，先用画布坐标包围盒快速排除，再把点变换到节点的局部坐标。隐藏、变换不可逆或被禁用的碰撞区域都会跳过。例如，光标落在旋转按钮外接矩形的角落时，仍须通过按钮局部矩形的检查才能命中。
+
+| 注册的节点 | 局部坐标中的判断 |
+| --- | --- |
+| `Control` | 点是否落在从局部原点到控件 `Size` 的矩形内。 |
+| `Polygon2D`、`CollisionPolygon2D` | 用 `Geometry2D.IsPointInPolygon` 检查点是否在多边形内；`Polygon2D` 同时计入 `Offset`。 |
+| `CollisionShape2D` | 矩形检查局部边界，圆形比较到圆心的距离平方与半径平方；胶囊等其他形状交给 Godot 的 `Shape2D.Collide` 做点碰撞检测。 |
+
+**何时刷新。** 修改节点或祖先的变换、控件尺寸、多边形顶点或碰撞形状后，对受影响的节点调用 `UpdateClickArea(node)`，批量修改可调用 `UpdateAllClickArea()`。刷新会重算几何与包围盒，必要时更新网格归属。仅移动或缩放相机时，下一次查询会读取新的画布变换，无需刷新各个区域。
+
+实现可参阅[窗口与坐标转换](addons/pass_through_manager/PassthroughManager.cs)、[候选区域索引](addons/pass_through_manager/ClickableItems/CanvasAreas.cs)和[局部几何检测](addons/pass_through_manager/ClickableItems/ClickArea.cs)。
+
 ## 诊断与平台
 
 `HasClickAreaAtPoint(point)` 接受主窗口的 Viewport 坐标。其他窗口使用 `HasWindowClickAreaAtPoint(window, point)`。原先通过 `manager.QuadTree.GetHitItem` 调试的调用方应迁移到上述接口。原有 `QuadTreeUpdate` 信号表示注册区域已更新，调试示例按注册几何绘制整个热区，并高亮鼠标命中处。`ForceClickable` 反映主窗口正在保持的拖动。
@@ -60,6 +110,10 @@ func move_handle(position_in_parent: Vector2) -> void:
 基准场景、原始数据和复测方式见 [验收报告](bench/REPORT.md)。
 
 ## 更新日志
+
+### v2.1.0
+
+新增 `Sprite2D`、`AnimatedSprite2D` 的逐像素热区以及 `IPassthroughHitArea` 自定义判定接口。支持以透明视口的渲染结果跟随骨骼和顶点变形。
 
 ### v2.0.0
 
