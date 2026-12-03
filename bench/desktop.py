@@ -49,6 +49,29 @@ def replay(a, project, name, topology, block=0):
     under_process = subprocess.Popen([sys.executable, __file__, "--receiver", under])
     game = None
     serial = 0
+    active_seat = a.desktop_name.casefold() == "default"
+    held = False
+    last_point = None
+    original = w.POINT()
+    if active_seat:
+        u.GetCursorPos(c.byref(original))
+        u.WindowFromPoint.argtypes = [w.POINT]
+        u.WindowFromPoint.restype = w.HWND
+
+    def check_point(point):
+        pid = w.DWORD()
+        window = u.WindowFromPoint(w.POINT(*point))
+        if window:
+            u.GetWindowThreadProcessId(w.HWND(window), c.byref(pid))
+        if pid.value not in (under_process.pid, game.pid):
+            raise InterruptedError("another application covers the test area")
+
+    def check_cursor():
+        current = w.POINT()
+        if not u.GetCursorPos(c.byref(current)):
+            raise c.WinError()
+        if last_point is not None and (current.x,current.y) != last_point:
+            raise InterruptedError("operator moved the cursor")
 
     def lines(path):
         return path.read_text().splitlines() if path.exists() else []
@@ -63,12 +86,26 @@ def replay(a, project, name, topology, block=0):
 
     def move(x, y):
         check_desktop(a.desktop_name)
-        if not u.SetCursorPos(origin.x + x - 120, origin.y + y - 120):
+        nonlocal last_point
+        point = (origin.x + x - 120, origin.y + y - 120)
+        if active_seat:
+            check_cursor()
+            check_point(point)
+        if not u.SetCursorPos(*point):
             raise c.WinError()
 
+        last_point = point
+
     def button(down):
+        nonlocal held
         check_desktop(a.desktop_name)
+        if active_seat:
+            check_cursor()
+            check_point(last_point)
+            if down and any(u.GetAsyncKeyState(key) & 0x8000 for key in (1,2,4,16,17,18,91,92)):
+                raise InterruptedError("operator is using the keyboard or mouse")
         u.mouse_event(2 if down else 4, 0, 0, 0, 0)
+        held = down
 
     try:
         wait_for(lambda: u.FindWindowW(None, "PT receiver"))
@@ -172,6 +209,12 @@ def replay(a, project, name, topology, block=0):
                     send("toggle")
         send("quit")
     finally:
+        if held:
+            u.mouse_event(4,0,0,0,0)
+        if active_seat and last_point is not None:
+            final = w.POINT()
+            if u.GetCursorPos(c.byref(final)) and (final.x,final.y)==last_point:
+                u.SetCursorPos(original.x,original.y)
         for proc in (game, under_process):
             if proc is not None and proc.poll() is None:
                 proc.terminate()
@@ -191,6 +234,7 @@ def main():
     a.out = a.out.resolve()
     a.out.mkdir(parents=True, exist_ok=False)
     try:
+        require_unlocked_session()
         check_desktop(a.desktop_name)
         with tempfile.TemporaryDirectory() as tmp:
             for name, src in (("baseline", a.baseline), ("candidate", HERE.parent)):

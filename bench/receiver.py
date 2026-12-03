@@ -30,7 +30,7 @@ def receiver(path):
         wc = WindowClass(proc=handler,instance=k.GetModuleHandleW(None),brush=6,name="PTReceiverClass")
         if not u.RegisterClassW(c.byref(wc)):
             raise c.WinError()
-        hwnd = u.CreateWindowExW(0,wc.name,"PT receiver",0x90000000,0,0,1024,700,None,None,w.HANDLE(wc.instance),None)
+        hwnd = u.CreateWindowExW(0,wc.name,"PT receiver",0x90000000,0,0,510,400,None,None,w.HANDLE(wc.instance),None)
         if not hwnd:
             raise c.WinError()
         msg=w.MSG()

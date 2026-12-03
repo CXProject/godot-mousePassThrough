@@ -1,0 +1,12 @@
+configuration,case,interval_ms,trials,first_correct,both_correct,lost,extra,style_p95_ms,observed_styles
+candidate-multi,blank,60.0,100,100,100,0,0,,0
+candidate-multi,closed,60.0,100,100,100,0,0,16.059,100
+candidate-multi,cross,0,100,16,16,86,0,,0
+candidate-multi,cross,16.0,100,100,100,0,0,15.482,94
+candidate-multi,cross,4.0,100,44,44,61,0,3.8,22
+candidate-multi,drag,60.0,100,100,100,0,0,16.122,100
+candidate-multi,hidden,60.0,100,100,100,0,0,15.58,100
+candidate-multi,lower,60.0,100,100,100,0,0,,0
+candidate-multi,rebuilt,60.0,100,100,100,0,0,16.18,100
+candidate-multi,shown,60.0,100,100,100,0,0,16.242,100
+candidate-multi,steady,60.0,100,100,100,0,0,15.825,100
