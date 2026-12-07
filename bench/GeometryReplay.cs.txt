@@ -56,10 +56,62 @@ public partial class GeometryReplay : Node2D
                     poly.Transform=new Transform2D(Vector2.Zero,Vector2.Zero,new Vector2(80,70));
                     manager.RegisterClickArea(poly);
                     Check("singular",false,manager.HasClickAreaAtPoint(poly.GetGlobalTransformWithCanvas().Origin));
+                    if (manager.HasMethod("RegisterGeometryClickArea"))
+                        CheckHiddenGeometry(manager, layer, parent, square);
                 }
             }
             GetTree().Quit(failures>0 && OS.GetEnvironment("PT_VERSION")=="candidate" ? 1 : 0);
         } catch(Exception ex) { GD.PushError(ex.ToString()); GetTree().Quit(1); }
+    }
+
+    private void CheckHiddenGeometry(Node manager, CanvasLayer layer, Node2D parent, Vector2[] square)
+    {
+        bool Register(CanvasItem node) => manager.Call("RegisterGeometryClickArea", node).AsBool();
+        bool Hits(Vector2 point) => manager.Call("HasClickAreaAtPoint", point).AsBool();
+        var detached = new Polygon2D();
+        Check("pure-detached-rejected", false, Register(detached));
+        detached.Free();
+        Check("pure-null-rejected", false, manager.Call("RegisterGeometryClickArea", default(Variant)).AsBool());
+        Check("pure-unsupported-type", false, Register(parent));
+
+        var area = new Area2D();
+        parent.AddChild(area);
+        foreach (CanvasItem node in new CanvasItem[] {
+            new Polygon2D { Polygon = square, Offset = new(2, 2) },
+            new CollisionPolygon2D { Polygon = square },
+            new CollisionShape2D { Shape = new RectangleShape2D { Size = new(24, 12) } }
+        }) {
+            string kind = node.GetType().Name;
+            area.AddChild(node);
+            node.Hide();
+            var point = node.GetGlobalTransformWithCanvas() * new Vector2(5, 4);
+            manager.Call("RegisterClickArea", node);
+            Check(kind + "-ordinary-hidden", false, Hits(point));
+            Check(kind + "-pure-register", true, Register(node));
+            Check(kind + "-pure-repeat", true, Register(node));
+            manager.Call("RegisterClickArea", node);
+            Check(kind + "-pure-hidden", true, Hits(point));
+            parent.Hide();
+            Check(kind + "-pure-hidden-parent", false, Hits(point));
+            parent.Show();
+            layer.Hide();
+            Check(kind + "-pure-hidden-layer", false, Hits(point));
+            layer.Show();
+            if (node is CollisionPolygon2D polygon) polygon.Disabled = true;
+            if (node is CollisionShape2D shape) shape.Disabled = true;
+            if (node is CollisionPolygon2D or CollisionShape2D)
+                Check(kind + "-pure-disabled", false, Hits(point));
+            if (node is CollisionPolygon2D enabledPolygon) enabledPolygon.Disabled = false;
+            if (node is CollisionShape2D enabledShape) enabledShape.Disabled = false;
+            Check(kind + "-pure-restored", true, Hits(point));
+            area.RemoveChild(node);
+            Check(kind + "-pure-left-tree", false, Hits(point));
+            area.AddChild(node);
+            manager.Call("RegisterClickArea", node);
+            Check(kind + "-pure-registration-cleared", false, Hits(point));
+            node.Free();
+        }
+        area.Free();
     }
 
     private void Check(string name,bool expected,bool actual)

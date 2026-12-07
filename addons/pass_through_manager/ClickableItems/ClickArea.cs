@@ -9,6 +9,7 @@ internal sealed class ClickArea
     public Action Exit;
     private readonly SpriteAlpha spriteAlpha;
     public bool PixelHitTest { get; set; } = true;
+    public bool IgnoreOwnVisibility { get; set; }
     public bool HasLiveGeometry => spriteAlpha != null || Node is IPassthroughHitArea;
     private Transform2D inverse;
     private bool invertible;
@@ -63,12 +64,27 @@ internal sealed class ClickArea
         Bounds = (transform * localBounds).Grow(0.0001f);
     }
 
+    private bool HasVisibleParent() => Node.GetParent() switch
+    {
+        CanvasItem parent => parent.IsVisibleInTree(),
+        CanvasLayer layer => layer.Visible,
+        _ => Window.Visible
+    };
+
+    private bool IsAvailable() =>
+        invertible && (IgnoreOwnVisibility ? HasVisibleParent() : Node.IsVisibleInTree());
+
+    private bool IsCollisionEnabled() => Node switch
+    {
+        CollisionPolygon2D collision => !collision.Disabled,
+        CollisionShape2D collider => !collider.Disabled,
+        _ => true
+    };
+
     internal void Draw(Node2D overlay, Transform2D canvasToOverlay, Color color)
     {
         if (HasLiveGeometry) Refresh();
-        if (!invertible || !Node.IsVisibleInTree()) return;
-        if (Node is CollisionPolygon2D collision && collision.Disabled) return;
-        if (Node is CollisionShape2D collider && collider.Disabled) return;
+        if (!IsAvailable() || !IsCollisionEnabled()) return;
         var toOverlay = canvasToOverlay * inverse.AffineInverse();
         overlay.DrawSetTransformMatrix(toOverlay);
         if (Node is IPassthroughHitArea || (spriteAlpha != null && !PixelHitTest)) overlay.DrawRect(localBounds, color, false, 2, true);
@@ -87,14 +103,14 @@ internal sealed class ClickArea
     public bool Contains(Vector2 point)
     {
         if (HasLiveGeometry) Refresh();
-        if (!invertible || !Bounds.HasPoint(point) || !Node.IsVisibleInTree()) return false;
+        if (!Bounds.HasPoint(point) || !IsAvailable()) return false;
         var local = inverse * point;
         if (Node is IPassthroughHitArea custom) return localBounds.HasPoint(local) && custom.ContainsLocalClickPoint(local);
+        if (!IsCollisionEnabled()) return false;
         if (spriteAlpha != null) return spriteAlpha.Contains(Node, localBounds, local, PixelHitTest);
         if (Node is Control) return localBounds.HasPoint(local);
-        if (Node is CollisionPolygon2D collision && collision.Disabled) return false;
         if (polygon != null) return polygon.Length >= 3 && Geometry2D.IsPointInPolygon(local - offset, polygon);
-        if (shape == null || ((CollisionShape2D)Node).Disabled) return false;
+        if (shape == null) return false;
         return shape switch {
             RectangleShape2D => localBounds.HasPoint(local),
             CircleShape2D circle => local.LengthSquared() <= circle.Radius * circle.Radius,
