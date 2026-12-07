@@ -1,30 +1,62 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene format=3 uid="uid://do5xu32txntyx"]
 
-[ext_resource type="Script" path="res://addons/pass_through_manager/Examples/test_scene_shapes.gd" id="1"]
-[ext_resource type="Script" path="res://addons/pass_through_manager/Examples/test_pass_through_editor.cs" id="2"]
+[ext_resource type="Script" uid="uid://05c3dys7vjn3" path="res://addons/pass_through_manager/Examples/test_scene_shapes.gd" id="1"]
+[ext_resource type="Script" uid="uid://d2271sl0idt2y" path="res://addons/pass_through_manager/Examples/test_pass_through_editor.cs" id="2"]
 
 [sub_resource type="CapsuleShape2D" id="Capsule"]
 radius = 24.0
 height = 110.0
 
-[node name="ShapeExamples" type="Node2D"]
+[node name="ShapeExamples" type="Node2D" unique_id=302944937]
 script = ExtResource("1")
 
-[node name="Polygon" type="Polygon2D" parent="."]
+[node name="VisibleShapes" type="Node2D" parent="."]
+
+[node name="Title" type="Label" parent="VisibleShapes"]
+offset_left = 55.0
+offset_top = 16.0
+mouse_filter = 2
+text = "Visible shapes"
+
+[node name="Polygon" type="Polygon2D" parent="VisibleShapes" unique_id=498309040]
 position = Vector2(105, 105)
+color = Color(0.1882353, 1, 1, 1)
 offset = Vector2(8, 4)
-color = Color(0.22, 0.45, 0.8, 1)
-polygon = PackedVector2Array(-50,-42, 50,-42, 22,0, 50,42, -50,42)
+polygon = PackedVector2Array(-50, -42, 50, -42, 22, 0, 50, 42, -50, 42)
 
-[node name="Area2D" type="Area2D" parent="."]
+[node name="Area2D" type="Area2D" parent="VisibleShapes" unique_id=893453100]
 
-[node name="Capsule" type="CollisionShape2D" parent="Area2D"]
+[node name="Capsule" type="CollisionShape2D" parent="VisibleShapes/Area2D" unique_id=589928224]
 position = Vector2(255, 105)
 rotation = 0.35
 shape = SubResource("Capsule")
 
-[node name="DebugLayer" type="CanvasLayer" parent="."]
+[node name="HiddenShapes" type="Node2D" parent="."]
+position = Vector2(0, 180)
+
+[node name="Title" type="Label" parent="HiddenShapes"]
+offset_left = 55.0
+offset_top = 16.0
+mouse_filter = 2
+text = "Hidden shapes"
+
+[node name="Polygon" type="Polygon2D" parent="HiddenShapes"]
+visible = false
+position = Vector2(105, 105)
+color = Color(0.1882353, 1, 1, 1)
+offset = Vector2(8, 4)
+polygon = PackedVector2Array(-50, -42, 50, -42, 22, 0, 50, 42, -50, 42)
+
+[node name="Area2D" type="Area2D" parent="HiddenShapes"]
+
+[node name="Capsule" type="CollisionShape2D" parent="HiddenShapes/Area2D"]
+visible = false
+position = Vector2(255, 105)
+rotation = 0.35
+shape = SubResource("Capsule")
+
+[node name="DebugLayer" type="CanvasLayer" parent="." unique_id=189250131]
 layer = 100
 
-[node name="ClickAreas" type="Node2D" parent="DebugLayer"]
+[node name="ClickAreas" type="Node2D" parent="DebugLayer" unique_id=771025736]
 script = ExtResource("2")

@@ -47,6 +47,7 @@ public partial class LifecycleReplay : Node
                 AddChild(fresh); fresh.Show();
                 m.BindWindow(fresh,PassthroughManager.InputMode.WindowBounds);
                 Record("recreated-mode",(Style(Handle(fresh))&Owned)==0x80000);
+                VerifyForceClickableLocks(m, root, fresh);
                 m.UnbindWindow(fresh);
                 fresh.Free();
                 m.UnbindWindow(root);
@@ -68,5 +69,73 @@ public partial class LifecycleReplay : Node
             }
             GetTree().Quit(failures==0?0:1);
         } catch(Exception ex){ GD.PushError(ex.ToString()); GetTree().Quit(1); }
+    }
+
+    void VerifyForceClickableLocks(PassthroughManager manager, Window root, Window other)
+    {
+        var a = new Node();
+        var b = new Node();
+        AddChild(a);
+        AddChild(b);
+        Record("reject-non-hotspots",
+            !manager.SetWindowForceClickable(root, a, true) &&
+            !manager.SetWindowForceClickable(other, a, true));
+        manager.Initialize(root);
+        manager.BindWindow(other);
+        var detached = new Node();
+        Record("reject-detached-owner", !manager.SetWindowForceClickable(root, detached, true));
+        detached.Free();
+        Record("first-lock-immediate", manager.SetWindowForceClickable(root, a, true) &&
+            (Style(Handle(root)) & 0x20) == 0 && (Style(Handle(other)) & 0x20) != 0);
+#pragma warning disable CS0618
+        Record("lock-independent-of-drag", manager.HasWindowForceClickableLock(root) &&
+            !manager.IsMainWindowDragActive && !manager.ForceClickable);
+        manager.BindWindow(root);
+        Record("same-mode-preserves-lock", manager.HasWindowForceClickableLock(root));
+        manager.SetWindowForceClickable(root, a, true);
+        manager.SetWindowForceClickable(root, b, true);
+        manager.SetWindowForceClickable(root, a, false);
+        manager.SetWindowForceClickable(root, a, false);
+        Record("other-owner-stays-held", manager.HasWindowForceClickableLock(root) && (Style(Handle(root)) & 0x20) == 0);
+
+        var press = new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = new(25, 25) };
+        root.EmitSignal(Window.SignalName.WindowInput, press);
+        Record("press-under-lock-starts-drag", manager.IsMainWindowDragActive && manager.ForceClickable);
+        manager.SetWindowForceClickable(root, b, false);
+        Record("last-release-preserves-drag", !manager.HasWindowForceClickableLock(root) && (Style(Handle(root)) & 0x20) == 0);
+        root.EmitSignal(Window.SignalName.WindowInput, new InputEventMouseButton { ButtonIndex = MouseButton.Left });
+        manager._Process(0);
+        Record("drag-release-restores-through", !manager.IsMainWindowDragActive && !manager.ForceClickable &&
+            (Style(Handle(root)) & 0x20) != 0);
+#pragma warning restore CS0618
+
+        manager.SetWindowForceClickable(root, a, true);
+        manager.SetWindowForceClickable(other, a, true);
+        manager.SetWindowForceClickable(other, b, true);
+        root.EmitSignal(Window.SignalName.WindowInput, press);
+        root.EmitSignal(Window.SignalName.FocusExited);
+        Record("focus-clears-drag-only", !manager.IsMainWindowDragActive && manager.HasWindowForceClickableLock(root));
+        other.Hide();
+        Record("hidden-window-retains-lock", manager.HasWindowForceClickableLock(other));
+        other.Show();
+        Record("reshow-restores-lock", (Style(Handle(other)) & 0x20) == 0);
+        RemoveChild(a);
+        Record("owner-exit-releases-only-own-locks", !manager.HasWindowForceClickableLock(root) &&
+            (Style(Handle(root)) & 0x20) != 0 && manager.HasWindowForceClickableLock(other));
+        AddChild(a);
+        manager.SetWindowForceClickable(root, a, true);
+        manager.BindWindow(other, PassthroughManager.InputMode.AlwaysThrough);
+        Record("mode-change-clears-only-its-locks", !manager.HasWindowForceClickableLock(other) &&
+            (Style(Handle(other)) & 0x20) != 0 && manager.HasWindowForceClickableLock(root));
+        manager.BindWindow(other);
+        Record("mode-change-no-resurrection", !manager.HasWindowForceClickableLock(other));
+        manager.SetWindowForceClickable(other, b, true);
+        manager.UnbindWindow(other);
+        manager.BindWindow(other);
+        Record("rebind-clears-lock", !manager.HasWindowForceClickableLock(other));
+        manager.SetWindowForceClickable(root, a, false);
+        Record("last-release-immediate", !manager.HasWindowForceClickableLock(root) && (Style(Handle(root)) & 0x20) != 0);
+        a.Free();
+        b.Free();
     }
 }

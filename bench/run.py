@@ -43,7 +43,7 @@ def stage(src, dest, baseline, desktop=False):
         insert(manager, "cursor ??= DisplayServer.MouseGetPosition();", "if (!cursor.HasValue) { cursor = DisplayServer.MouseGetPosition(); cursor = CoreReplay.Desktop; }")
         insert(manager, "return Hit(binding, point);", f"CoreReplay.QueryStart = {clock};\n        var result = Hit(binding, point);\n        CoreReplay.QueryTicks = {clock} - CoreReplay.QueryStart;\n        return result;")
         insert(manager.parent / "ClickableItems/CanvasAreas.cs", "if (area.Contains(point))", "CoreReplay.Candidates++;\n            if (area.Contains(point))")
-        insert(manager, "            binding.Provider.SetClickthrough(through);", "            CoreReplay.Through = through;\n            binding.Provider.SetClickthrough(through);")
+        insert(manager, "        binding.Provider.SetClickthrough(through);", "        CoreReplay.Through = through;\n        binding.Provider.SetClickthrough(through);")
         bridge = manager.parent / "Providers/WindowsPassthroughProvider.cs"
         insert(bridge, "uint current = ", "CoreReplay.Reads++;\n        uint current = ")
         insert(bridge, "SetWindowLong(handle, ExStyle, desired);", "{ CoreReplay.Writes++; SetWindowLong(handle, ExStyle, desired); }")

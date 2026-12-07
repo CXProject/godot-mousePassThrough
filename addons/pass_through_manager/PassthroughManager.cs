@@ -23,6 +23,8 @@ public partial class PassthroughManager : Node
         public Action Exit, Hide, Cancel;
         public Window.WindowInputEventHandler Input;
         public readonly Dictionary<Rid, CanvasAreas> Canvases = new();
+        public readonly Dictionary<Node, Action> ForceClickableOwners = new();
+        public bool HoldsMouseInput => Drag != 0 || ForceClickableOwners.Count != 0;
     }
 
     private readonly Dictionary<Window, Binding> windows = new();
@@ -30,7 +32,9 @@ public partial class PassthroughManager : Node
     private Window main;
     private bool dirty;
     [Signal] public delegate void QuadTreeUpdateEventHandler();
-    public bool ForceClickable => main != null && windows[main].Drag != 0;
+    public bool IsMainWindowDragActive => main != null && windows[main].Drag != 0;
+    [Obsolete("Use IsMainWindowDragActive to query the main window's drag state.")]
+    public bool ForceClickable => IsMainWindowDragActive;
     public string BackendCapability => DisplayServer.GetName() switch {
         "Windows" => "win32-layered", "X11" or "macOS" => "godot-polygon-unverified", _ => "unsupported"
     };
@@ -62,7 +66,7 @@ public partial class PassthroughManager : Node
             binding.Exit = () => UnbindWindow(window);
             binding.Cancel = () => binding.Drag = 0;
             binding.Hide = () => {
-                if (window.Visible) ApplyInitial(binding);
+                if (window.Visible) ApplyInput(binding);
                 else Suspend(binding);
             };
             binding.Input = ev => {
@@ -70,7 +74,7 @@ public partial class PassthroughManager : Node
                 if (button.ButtonIndex < MouseButton.Left || button.ButtonIndex > MouseButton.Middle) return;
                 var mask = (MouseButtonMask)(1 << ((int)button.ButtonIndex - 1));
                 if (button.Canceled || !button.Pressed) binding.Drag &= ~mask;
-                else if (binding.Drag != 0 || Hit(binding, button.Position)) binding.Drag |= mask;
+                else if (binding.HoldsMouseInput || Hit(binding, button.Position)) binding.Drag |= mask;
             };
             window.TreeExiting += binding.Exit;
             window.VisibilityChanged += binding.Hide;
@@ -78,17 +82,47 @@ public partial class PassthroughManager : Node
             window.WindowInput += binding.Input;
         }
         binding.Mode = mode;
-        if (mode != InputMode.Hotspots) binding.Drag = 0;
-        if (window.Visible) ApplyInitial(binding);
+        if (mode != InputMode.Hotspots) {
+            binding.Drag = 0;
+            ClearForceClickableLocks(binding);
+        }
+        ApplyInput(binding);
         return true;
     }
 
-    private void ApplyInitial(Binding binding)
+    public bool SetWindowForceClickable(Window window, Node owner, bool enabled)
     {
-        EnsureProvider(binding);
-        bool through = binding.Mode == InputMode.AlwaysThrough ||
-            (binding.Mode == InputMode.Hotspots && !Accepts(binding, DisplayServer.MouseGetPosition()));
-        binding.Provider.SetClickthrough(through);
+        if (!GodotObject.IsInstanceValid(window) || !windows.TryGetValue(window, out var binding) ||
+            binding.Mode != InputMode.Hotspots || !GodotObject.IsInstanceValid(owner) || !owner.IsInsideTree())
+            return false;
+        if (enabled) {
+            if (!binding.ForceClickableOwners.ContainsKey(owner)) {
+                Action release = () => ReleaseForceClickableLock(binding, owner);
+                binding.ForceClickableOwners.Add(owner, release);
+                owner.TreeExiting += release;
+                if (binding.ForceClickableOwners.Count == 1) ApplyInput(binding);
+            }
+        } else {
+            ReleaseForceClickableLock(binding, owner);
+        }
+        return true;
+    }
+
+    public bool HasWindowForceClickableLock(Window window) =>
+        GodotObject.IsInstanceValid(window) && windows.TryGetValue(window, out var binding) &&
+        binding.ForceClickableOwners.Count != 0;
+
+    private void ReleaseForceClickableLock(Binding binding, Node owner)
+    {
+        if (!binding.ForceClickableOwners.Remove(owner, out var release)) return;
+        owner.TreeExiting -= release;
+        if (binding.ForceClickableOwners.Count == 0) ApplyInput(binding);
+    }
+
+    private static void ClearForceClickableLocks(Binding binding)
+    {
+        foreach (var (owner, release) in binding.ForceClickableOwners) owner.TreeExiting -= release;
+        binding.ForceClickableOwners.Clear();
     }
 
     private void EnsureProvider(Binding binding)
@@ -117,6 +151,7 @@ public partial class PassthroughManager : Node
         window.VisibilityChanged -= binding.Hide;
         window.FocusExited -= binding.Cancel;
         window.WindowInput -= binding.Input;
+        ClearForceClickableLocks(binding);
         Suspend(binding);
         ClearAreas(binding);
         if (main == window) main = null;
@@ -128,16 +163,26 @@ public partial class PassthroughManager : Node
             foreach (var area in list.All.ToArray()) UnregisterClickArea(area.Node);
     }
 
-    public void RegisterClickArea(CanvasItem root)
+    public void RegisterClickArea(CanvasItem root) => RegisterClickArea(root, false);
+
+    public bool RegisterGeometryClickArea(CanvasItem node) =>
+        node is (Polygon2D or CollisionPolygon2D or CollisionShape2D) &&
+        node is not IPassthroughHitArea && RegisterClickArea(node, true);
+
+    private bool RegisterClickArea(CanvasItem root, bool ignoreOwnVisibility)
     {
-        if (root == null || !root.IsInsideTree() || root.GetViewport() is not Window window ||
-            root is not (Control or Polygon2D or CollisionPolygon2D or CollisionShape2D or Sprite2D or AnimatedSprite2D or IPassthroughHitArea)) return;
+        if (!GodotObject.IsInstanceValid(root) || !root.IsInsideTree() || root.GetViewport() is not Window window ||
+            root is not (Control or Polygon2D or CollisionPolygon2D or CollisionShape2D or Sprite2D or AnimatedSprite2D or IPassthroughHitArea)) return false;
         if (!windows.TryGetValue(window, out var binding)) {
-            if (!BindWindow(window)) return;
+            if (!BindWindow(window)) return false;
             binding = windows[window];
         }
-        if (areas.ContainsKey(root)) { UpdateClickArea(root); return; }
-        var area = new ClickArea(root);
+        if (areas.TryGetValue(root, out var area)) {
+            if (ignoreOwnVisibility) area.IgnoreOwnVisibility = true;
+            UpdateClickArea(root);
+            return true;
+        }
+        area = new ClickArea(root) { IgnoreOwnVisibility = ignoreOwnVisibility };
         area.Exit = () => UnregisterClickArea(root);
         root.TreeExiting += area.Exit;
         if (!binding.Canvases.TryGetValue(area.Canvas, out var list))
@@ -145,6 +190,7 @@ public partial class PassthroughManager : Node
         list.Add(area);
         areas.Add(root, area);
         dirty = true;
+        return true;
     }
 
     public bool SetSpritePixelHitTest(CanvasItem node, bool enabled)
@@ -218,7 +264,6 @@ public partial class PassthroughManager : Node
 
     private static bool Accepts(Binding binding, Vector2 desktop)
     {
-        if (binding.Drag != 0) return true;
         var transform = binding.Window.GetScreenTransform();
         if (transform.Determinant() == 0) return false;
         var point = transform.AffineInverse() * (desktop - binding.Window.Position);
@@ -226,19 +271,28 @@ public partial class PassthroughManager : Node
         return Hit(binding, point);
     }
 
+    private void ApplyInput(Binding binding)
+    {
+        Vector2? cursor = null;
+        ApplyInput(binding, ref cursor);
+    }
+
+    private void ApplyInput(Binding binding, ref Vector2? cursor)
+    {
+        if (!binding.Window.Visible) return;
+        EnsureProvider(binding);
+        bool through = binding.Mode == InputMode.AlwaysThrough;
+        if (binding.Mode == InputMode.Hotspots && !binding.HoldsMouseInput) {
+            cursor ??= DisplayServer.MouseGetPosition();
+            through = !Accepts(binding, cursor.Value);
+        }
+        binding.Provider.SetClickthrough(through);
+    }
+
     public override void _Process(double delta)
     {
         if (dirty) { dirty = false; EmitSignal(SignalName.QuadTreeUpdate); }
         Vector2? cursor = null;
-        foreach (var binding in windows.Values) {
-            if (!binding.Window.Visible) continue;
-            EnsureProvider(binding);
-            bool through = binding.Mode == InputMode.AlwaysThrough;
-            if (binding.Mode == InputMode.Hotspots && binding.Drag == 0) {
-                cursor ??= DisplayServer.MouseGetPosition();
-                through = !Accepts(binding, cursor.Value);
-            }
-            binding.Provider.SetClickthrough(through);
-        }
+        foreach (var binding in windows.Values) ApplyInput(binding, ref cursor);
     }
 }

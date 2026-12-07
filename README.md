@@ -1,4 +1,4 @@
-# PassthroughManager 2.1 · Godot 原生窗口鼠标穿透
+# PassthroughManager 2.2 · Godot 原生窗口鼠标穿透
 
 同一场景可以有多个透明原生窗口。每个窗口独立决定哪些位置接收鼠标，并在热区按下后保持接收，直到松开或失焦。插件基于 Godot .NET 4.6.1。
 
@@ -18,7 +18,27 @@ func move_handle(position_in_parent: Vector2) -> void:
 	PassthroughManager.UpdateClickArea($GrabHandle)
 ```
 
-可注册 Control、Polygon2D、CollisionPolygon2D、CollisionShape2D，以及按透明像素命中的 Sprite2D 和 AnimatedSprite2D。手动修改区域几何或节点、祖先的变换后，调用 `UpdateClickArea` 刷新单个区域，或用 `UpdateAllClickArea` 批量刷新。相机和 CanvasLayer 的变换在查询时读取。隐藏的节点会跳过命中，节点离树时自动注销。显式注销可用 `UnregisterClickArea`。四个按类型注册的原有入口继续可用。
+可注册 Control、Polygon2D、CollisionPolygon2D、CollisionShape2D，以及按透明像素命中的 Sprite2D 和 AnimatedSprite2D。手动修改区域几何或节点、祖先的变换后，调用 `UpdateClickArea` 刷新单个区域，或用 `UpdateAllClickArea` 批量刷新。相机和 CanvasLayer 的变换在查询时读取。普通热点随节点隐藏而停用，节点离树时自动注销。显式注销可用 `UnregisterClickArea`。四个按类型注册的原有入口继续可用。
+
+### 只用几何做热点
+
+把专用的 `Polygon2D`、`CollisionPolygon2D` 或 `CollisionShape2D` 隐藏，再用 `RegisterGeometryClickArea` 注册。节点停止绘制，热点仍按几何命中。节点自身可以隐藏，上层隐藏和碰撞节点的 `Disabled` 状态仍会停用热点。要恢复普通注册规则，先注销再调用 `RegisterClickArea`。
+
+GDScript
+
+```gdscript
+func _ready() -> void:
+	$ClickPolygon.hide()
+	PassthroughManager.RegisterGeometryClickArea($ClickPolygon)
+```
+
+C#
+
+```csharp
+var polygon = GetNode<Polygon2D>("ClickPolygon");
+polygon.Hide();
+PassthroughManager.Instance.RegisterGeometryClickArea(polygon);
+```
 
 ## 运行示例
 
@@ -29,9 +49,10 @@ func move_handle(position_in_parent: Vector2) -> void:
 | [基础拖拽](addons/pass_through_manager/Examples/testScene.tscn) | 左键抓住图标多边形并拖动，观察轮廓随图标移动。 |
 | [相机与 CanvasLayer](addons/pass_through_manager/Examples/testScene_with_cam.tscn) | 在图标上滚轮缩放、按住右键平移。比较世界中的图标与画布层中的图标。 |
 | [Control 热区](addons/pass_through_manager/Examples/testScene_with_controlitem.tscn) | 点击按钮、移入或移出色块，查看矩形热区和颜色反馈。 |
-| [多边形与胶囊](addons/pass_through_manager/Examples/testScene_shapes.tscn) | 点击蓝色凹多边形或胶囊，两者旋转 15°。脚本展示几何变化后的刷新方式。 |
+| [可见与隐藏的几何热点](addons/pass_through_manager/Examples/testScene_shapes.tscn) | 上排绘制多边形和胶囊，下排是隐藏的纯几何热点。点击任一热点会旋转所在排的形状。关闭 `DebugLayer/ClickAreas` 可对比两排的显示和命中行为。 |
 | [透明图片、帧动画与骨骼变形](addons/pass_through_manager/Examples/testScene_alpha_animation.tscn) | 蓝色图片包含透明孔洞，右侧金色网格由双骨骼驱动，绿色多边形由 AnimationPlayer 改写顶点。点击有色部分暂停或继续动画。 |
 | [两个独立交互窗](addons/pass_through_manager/Examples/testScene_two_windows.tscn) | 在部分重叠的 A、B 窗口点击热区，只有收到点击的窗口旋转图形。关闭 B 后 A 可继续交互。 |
+| [整窗交互锁](addons/pass_through_manager/Examples/window_input_locks.tscn) | 同时开启 A、B 两把锁，点击测试区。关闭 A 后计数仍会增加，关闭 B 后测试区的点击穿透。 |
 | [显示窗与交互窗配对](addons/pass_through_manager/Examples/paired_windows.tscn) | 点击琥珀色表面切换颜色，表面外由显示窗穿透。 |
 
 ### 在自己的场景显示可点击区域
@@ -68,13 +89,32 @@ PassthroughManager.RegisterClickArea($Rendered)
 
 | mode | 行为 |
 | --- | --- |
-| 0 · Hotspots | 在可用热区或本窗口拖动期间接收鼠标 |
+| 0 · Hotspots | 命中可用热区、正在拖动或持有整窗交互锁时接收鼠标 |
 | 1 · AlwaysThrough | 整窗穿透，包括可见装饰 |
 | 2 · WindowBounds | 系统按窗口有效输入表面分发，透明像素遵循系统规则 |
 
-再次绑定可切换模式。`UnbindWindow(window)` 会清除该窗口的区域及拖动状态，并恢复后端接管的样式位。关闭窗口会自动解绑。迁移原有单窗口代码时可继续传入相机、四叉树深度和容量参数。`keepExistingAreas = false` 清除所指窗口的注册区域。
+再次绑定可切换模式。`UnbindWindow(window)` 会清除该窗口的区域、拖动状态和交互锁，并恢复后端接管的样式位。关闭窗口会自动解绑。迁移原有单窗口代码时可继续传入相机、四叉树深度和容量参数。`keepExistingAreas = false` 清除所指窗口的注册区域。
 
 配对示例中的显示窗负责装饰，交互窗使用可见的琥珀色表面接收鼠标。宿主通过 transient 关系、屏幕、位置、大小和内容缩放维持配对；点击交互表面会改变颜色。见 [paired_windows.tscn](addons/pass_through_manager/Examples/paired_windows.tscn)。
+
+### 整窗交互锁
+
+在已绑定的 `Hotspots` 窗口中，业务节点可以临时让整个窗口接收鼠标。每个持有者只释放自己的锁，同一持有者重复申请只计一次。最后一把锁释放后，窗口立即按当前拖拽和热点重新决定是否穿透。可用 `HasWindowForceClickableLock(window)` 查询当前是否存在业务锁。
+
+GDScript
+
+```gdscript
+func set_interaction_open(is_open: bool) -> void:
+	PassthroughManager.SetWindowForceClickable(get_window(), self, is_open)
+```
+
+C#
+
+```csharp
+PassthroughManager.Instance.SetWindowForceClickable(GetWindow(), this, isOpen);
+```
+
+持有者离树会自动释放自己的锁。窗口失焦或暂时隐藏会结束拖拽，仍持有的业务锁在重显时继续生效。解绑或切出 `Hotspots` 会清空该窗口的业务锁。
 
 ## 工作流程与命中原理
 
@@ -82,14 +122,14 @@ PassthroughManager.RegisterClickArea($Rendered)
 
 1. **绑定窗口并注册节点。** `BindWindow` 为原生窗口保存输入模式、拖拽状态和平台后端。`RegisterClickArea` 按节点所属窗口和画布收集热区，并缓存局部几何、节点变换的逆矩阵，以及包住该区域的画布坐标矩形。
 2. **把桌面光标换算到各窗口。** 在每次 `_Process` 中，需要查询热区的可见窗口共用一次桌面光标采样。先减去窗口在桌面上的位置，再用窗口变换的逆矩阵得到 Viewport 坐标。光标在窗口范围外时直接穿透；在范围内时，再用各画布当前的逆变换得到画布坐标。这样，同一个屏幕位置可以分别对应相机中的世界物体和固定在 CanvasLayer 上的 UI。
-3. **决定整个窗口是否接收输入。** 热区模式下，只要有一个区域命中，后端就将窗口设为可接收；全部未命中则设为穿透。`AlwaysThrough` 和 `WindowBounds` 直接按模式设置，跳过热区查询。在 Windows 上，后端按需更新窗口扩展样式，系统随后按窗口叠放顺序和有效输入表面分发实际点击。热区状态按帧更新，光标刚跨过边缘就按下时，系统可能仍使用上一帧的状态。
-4. **保持拖拽并清理绑定。** 在热区按下鼠标后，起始窗口在拖出区域时继续接收输入；相关按键全部释放或窗口失焦后，恢复按位置判定。区域节点离树会自动注销。窗口隐藏时暂停后端，重显时立即重新应用输入模式，解绑时恢复接管的样式位。
+3. **决定整个窗口是否接收输入。** 热区模式下，持锁、拖拽或命中任一热点时，后端会将窗口设为可接收。其余位置穿透。`AlwaysThrough` 和 `WindowBounds` 直接按模式设置，跳过热区查询。在 Windows 上，后端按需更新窗口扩展样式，系统随后按窗口叠放顺序和有效输入表面分发实际点击。热区状态按帧更新，光标刚跨过边缘就按下时，系统可能仍使用上一帧的状态。
+4. **保持拖拽并清理绑定。** 在热区或业务锁覆盖的窗口内按下鼠标后，起始窗口在拖出热区时继续接收输入。相关按键全部释放或失焦时，恢复按业务锁和位置判定。区域节点离树会自动注销。窗口隐藏时暂停后端，重显时立即重新应用输入模式，解绑时恢复接管的样式位。
 
 ### 怎样判断一个点命中了热区
 
 **先筛候选，再检查形状。** 每个画布起初逐个检查注册区域，命中第一个就返回。注册数首次达到 **256** 时，该画布建立 **64 × 64 画布单位**的均匀网格。每个区域按包围盒加入它覆盖的格子。查询时只访问光标所在格子，并在需要时检查单独存放的超大区域。
 
-对候选区域，先用画布坐标包围盒快速排除，再把点变换到节点的局部坐标。隐藏、变换不可逆或被禁用的碰撞区域都会跳过。例如，光标落在旋转按钮外接矩形的角落时，仍须通过按钮局部矩形的检查才能命中。
+对候选区域，先用画布坐标包围盒快速排除，再把点变换到节点的局部坐标。可见性按区域注册方式判定，变换不可逆或被禁用的碰撞区域会跳过。例如，光标落在旋转按钮外接矩形的角落时，仍须通过按钮局部矩形的检查才能命中。
 
 | 注册的节点 | 局部坐标中的判断 |
 | --- | --- |
@@ -103,13 +143,19 @@ PassthroughManager.RegisterClickArea($Rendered)
 
 ## 诊断与平台
 
-`HasClickAreaAtPoint(point)` 接受主窗口的 Viewport 坐标。其他窗口使用 `HasWindowClickAreaAtPoint(window, point)`。原先通过 `manager.QuadTree.GetHitItem` 调试的调用方应迁移到上述接口。原有 `QuadTreeUpdate` 信号表示注册区域已更新，调试示例按注册几何绘制整个热区，并高亮鼠标命中处。`ForceClickable` 反映主窗口正在保持的拖动。
+`HasClickAreaAtPoint(point)` 接受主窗口的 Viewport 坐标。其他窗口使用 `HasWindowClickAreaAtPoint(window, point)`。原先通过 `manager.QuadTree.GetHitItem` 调试的调用方应迁移到上述接口。原有 `QuadTreeUpdate` 信号表示注册区域已更新，调试示例按注册几何绘制整个热区，并高亮鼠标命中处。`IsMainWindowDragActive` 反映通过 `Initialize` 指定的主窗口是否正因拖拽保持输入。旧 `ForceClickable` 是返回同一状态的弃用别名。
 
 `BackendCapability` 在 Windows 桌面返回 `win32-layered`。每个绑定单独保存并恢复 WS_EX_LAYERED 和 WS_EX_TRANSPARENT。X11、macOS 返回 `godot-polygon-unverified`，使用 Godot 的窗口输入多边形；其他显示后端（包括 headless）返回 `unsupported`。
 
 基准场景、原始数据和复测方式见 [验收报告](bench/REPORT.md)。
 
 ## 更新日志
+
+### v2.2.0
+
+- 增加纯几何热点注册，隐藏的多边形和碰撞形状可以继续接收点击。
+- 恢复每个窗口的多持有者整窗交互锁。
+- 新增 `IsMainWindowDragActive`，从旧 `ForceClickable` 读取拖拽状态的代码可迁移到该属性。
 
 ### v2.1.0
 
